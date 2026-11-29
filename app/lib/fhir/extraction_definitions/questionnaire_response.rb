@@ -17,8 +17,7 @@ module Fhir
       }.freeze
 
       TOKENS = {
-        "status" => { path: "status", kind: :code },
-        "_tag" => { path: "meta.tag", kind: :coding_list }
+        "status" => { path: "status", kind: :code }
       }.freeze
     end
   end

@@ -167,6 +167,111 @@ RSpec.describe "Search features (chaining, _has, _summary/_elements, _total)", t
     end
   end
 
+  describe "_summary=true" do
+    it "returns only the summary elements, tagged SUBSETTED, and keeps the mode in paging links" do
+      post "/Patient", params: valid_patient_payload(
+        "text" => { "status" => "generated", "div" => "<div>山田太郎</div>" },
+        "maritalStatus" => { "text" => "既婚" }
+      ), as: :json
+      expect(response).to have_http_status(:created)
+
+      get "/Patient?_summary=true"
+
+      bundle = JSON.parse(response.body)
+      resource = bundle["entry"].first["resource"]
+      expect(resource.keys).to contain_exactly(
+        "resourceType", "id", "meta", "identifier", "active", "name", "gender", "birthDate"
+      )
+      expect(resource["meta"]["tag"]).to include(
+        "system" => "http://terminology.hl7.org/CodeSystem/v3-ObservationValue", "code" => "SUBSETTED"
+      )
+      expect(bundle["link"].first["url"]).to include("_summary=true")
+    end
+
+    it "summarizes _include entries by their own type" do
+      patient_id = create_patient("maritalStatus" => { "text" => "既婚" })
+      create_observation(patient_id)
+
+      get "/Observation?_summary=true&_include=Observation:subject"
+
+      resources = JSON.parse(response.body)["entry"].map { |entry| entry["resource"] }
+      patient = resources.find { |r| r["resourceType"] == "Patient" }
+      observation = resources.find { |r| r["resourceType"] == "Observation" }
+      expect(patient).to include("name", "gender")
+      expect(patient).not_to have_key("maritalStatus")
+      expect(observation).to include("status", "code", "subject")
+      expect(observation).not_to have_key("category")
+    end
+  end
+
+  describe "_tag" do
+    let(:tag_system) { "http://example.org/CodeSystem/purpose" }
+    let(:strict) { { "Prefer" => "handling=strict" } }
+
+    def ids
+      JSON.parse(response.body)["entry"].to_a.map { |entry| entry["resource"]["id"] }
+    end
+
+    it "finds any resource type by meta.tag (system|code, code only, :not, :missing)" do
+      plain = create_patient
+      tagged = create_patient("meta" => { "tag" => [{ "system" => tag_system, "code" => "vip" }] })
+
+      get "/Patient", params: { _tag: "#{tag_system}|vip" }, headers: strict
+      expect(response).to have_http_status(:ok)
+      expect(ids).to eq([tagged])
+
+      get "/Patient", params: { _tag: "vip" }, headers: strict
+      expect(ids).to eq([tagged])
+
+      get "/Patient", params: { _tag: "#{tag_system}|other" }, headers: strict
+      expect(ids).to eq([])
+
+      get "/Patient", params: { "_tag:not" => "#{tag_system}|vip" }, headers: strict
+      expect(ids).to eq([plain])
+
+      get "/Patient", params: { "_tag:missing" => "true" }, headers: strict
+      expect(ids).to eq([plain])
+    end
+
+    it "follows the tags of the current version" do
+      id = create_patient("meta" => { "tag" => [{ "system" => tag_system, "code" => "vip" }] })
+
+      put "/Patient/#{id}", params: valid_patient_payload("id" => id), as: :json
+      expect(response).to have_http_status(:ok)
+
+      get "/Patient", params: { _tag: "#{tag_system}|vip" }
+      expect(ids).to eq([])
+    end
+
+    it "does not match on the server-generated SUBSETTED tag" do
+      create_patient
+
+      get "/Patient", params: { _tag: "SUBSETTED", _elements: "name" }
+      expect(ids).to eq([])
+    end
+
+    it "works through a chain and _has" do
+      tagged = create_patient("meta" => { "tag" => [{ "system" => tag_system, "code" => "vip" }] })
+      target = create_observation(tagged)
+      create_observation(create_patient)
+
+      get "/Observation", params: { "subject:Patient._tag" => "#{tag_system}|vip" }, headers: strict
+      expect(ids).to eq([target])
+
+      post "/Observation", params: valid_observation_payload(
+        subject_id: tagged, "meta" => { "tag" => [{ "system" => tag_system, "code" => "flagged" }] }
+      ), as: :json
+      get "/Patient", params: { "_has:Observation:patient:_tag" => "flagged" }, headers: strict
+      expect(ids).to eq([tagged])
+    end
+
+    it "rejects _tag as a _sort key under strict handling" do
+      get "/Patient", params: { _sort: "_tag" }, headers: strict
+
+      expect(response).to have_http_status(:bad_request)
+    end
+  end
+
   describe "_summary=text" do
     it "keeps only the narrative alongside the mandatory keys" do
       post "/Patient", params: valid_patient_payload("text" => { "status" => "generated", "div" => "<div>山田太郎</div>" }),

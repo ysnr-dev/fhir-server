@@ -156,14 +156,16 @@ module Fhir
       end
     end
 
-    # _id and _lastUpdated are handled implicitly by Fhir::Search for every type,
-    # so they bracket the type-specific params rather than living in the definitions.
+    # _id, _lastUpdated and _tag are handled implicitly by Fhir::Search for every type
+    # (Search::SYSTEM_PARAMS), so they bracket the type-specific params rather than
+    # living in the definitions.
     def search_params(definitions)
       declared = definitions.map do |name, definition|
         { "name" => name, "type" => SEARCH_PARAM_TYPES.fetch(definition[:type]) }
       end
 
-      [{ "name" => "_id", "type" => "token" }] + declared + [{ "name" => "_lastUpdated", "type" => "date" }]
+      [{ "name" => "_id", "type" => "token" }] + declared +
+        [{ "name" => "_lastUpdated", "type" => "date" }, { "name" => "_tag", "type" => "token" }]
     end
   end
 end

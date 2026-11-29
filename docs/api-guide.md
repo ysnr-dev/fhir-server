@@ -45,6 +45,31 @@ curl -i -X POST http://localhost:3000/Questionnaire \
 > `_summary` / `_elements` を使った検索結果には、内容が部分的であることを示す `SUBSETTED` タグが
 > レンダリング時に付きます。このタグはサーバー生成のため、その結果をそのまま書き戻しても保存されません。
 
+`meta.tag` は全リソース型で `_tag` 検索パラメータ（token 型）から引けます。`system|code` / `code` のみ /
+`system|` の各形式と、`:not`・`:missing`、チェーン検索・`_has` の末尾（`subject:Patient._tag=...`）に
+対応します。並べ替え（`_sort=_tag`）はできません。サーバー生成の `SUBSETTED` は保存されないので検索にも
+掛かりません。`meta.profile` / `meta.security` は保存しないため、`_profile` / `_security` は未対応です。
+
+```bash
+curl -s 'http://localhost:3000/Questionnaire?_tag=http://jaspehr.jp/fhir/CodeSystem/JSP_QResponse_Submission_CS|submission'
+```
+
+### `_summary` / `_elements`
+
+| 指定 | 返る内容 |
+|---|---|
+| `_summary=true` | FHIR R4 の基底定義で `isSummary` とされた要素だけ。バックボーン要素の中も同じ基準で絞ります（例: `Observation.component` は `code` と `value[x]` のみ） |
+| `_summary=text` | `resourceType` / `id` / `meta` / `text` |
+| `_summary=data` | `text` 以外のすべて |
+| `_summary=count` | 件数のみ（`entry` なし） |
+| `_elements=a,b` | `resourceType` / `id` / `meta` と、指定したトップレベル要素（`_summary` と併用した場合は `_summary` が優先） |
+
+`_summary=true` は `_include` / `_revinclude` で添えたリソースにも、それぞれの型の基準で掛かります。
+`isSummary` は基底定義のもので、JP Core の拡張（ルート直下の `extension`）は要約に含まれません。
+要素の表は `vendor/fhir_r4/summary_elements.json` に同梱しており、`Fhir::ResourceRegistry` に
+リソース型を追加したときは `bin/rails fhir_r4:vendor_summary` で再生成してコミットしてください
+（FHIR R4 コアパッケージをダウンロードします。ランタイムはネットワークアクセスをしません）。
+
 | HTTPステータス | 意味 |
 |---|---|
 | 200 | 参照・更新・検索成功 |
@@ -307,7 +332,6 @@ vendor する範囲は各 IG の性質に合わせています。JP Core は自�
   「不明」として検査をスキップするため、代わりに手書きバリデータ（`Fhir::Terminology`）が同じ制約を検査します。
 - `QuestionnaireResponse.contained` のスライスは判別子が `profile` 型で、本エンジンは `value` 型のみ
   対応するため検査されません（安全側にスキップ）。
-- `meta.tag` による検索（`_tag`）は未対応です。値の保存・取得はできます（下記参照）。
 - SDC の `$populate` / `$extract` オペレーションは未実装です。
 
 ## エラーレスポンス例

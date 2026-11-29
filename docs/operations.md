@@ -37,6 +37,10 @@ docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml exec -T web bin/rails fhir:reindex_tokens
 ```
 
+`_tag` 検索（`meta.tag`）も同じテーブルを使う。全リソース型で `_tag` が引けるようになる前に
+書き込まれた、タグ付きのリソース（`QuestionnaireResponse` 以外）は、このタスクを実行するまで
+`_tag` で見つからない。
+
 ## 定期メンテナンス
 
 期限切れトークン/JTIの掃除、Bulk Data $export のスタックジョブ失敗化・期限切れジョブ削除、

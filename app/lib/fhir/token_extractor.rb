@@ -15,6 +15,14 @@ module Fhir
   #   :coding_list_nested      0..* of (1..* bare Coding) -> one row per coding, all lists
   #   :identifier              0..1 Identifier           -> [(identifier.system, identifier.value)]
   module TokenExtractor
+    # Tokens every resource type has, on top of its own TOKENS map: the search
+    # params Fhir::Search::SYSTEM_PARAMS resolves through resource_tokens.
+    # meta.tag is the only client-owned meta child that is stored (see
+    # Fhir::Repository), so it is the only one searchable.
+    SYSTEM_TOKENS = {
+      "_tag" => { path: "meta.tag", kind: :coding_list }
+    }.freeze
+
     module_function
 
     # Returns [{ param_name:, system:, code: }, ...]; rows with a blank code are dropped

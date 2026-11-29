@@ -38,9 +38,9 @@ RSpec.describe Fhir::CapabilityStatement do
     expect(codes).to eq(%w[read vread update patch delete history-instance history-type search-type create])
   end
 
-  it "brackets the declared search params with _id and _lastUpdated" do
+  it "brackets the declared search params with _id and _lastUpdated / _tag" do
     expect(search_param_names("Patient")).to eq(
-      %w[_id identifier name family given address phone gender birthdate active _lastUpdated]
+      %w[_id identifier name family given address phone gender birthdate active _lastUpdated _tag]
     )
   end
 

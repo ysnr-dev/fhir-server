@@ -34,12 +34,15 @@ module Fhir
     # clause unsupported (rejected in conditional criteria, skipped in search).
     MISSING_VALUES = [%w[true], %w[false]].freeze
 
-    # _id and _lastUpdated behave like any other search param (comma-OR, repeat-AND).
+    # _id, _lastUpdated and _tag behave like any other search param (comma-OR, repeat-AND).
     # _id is a token matched against the primary key column (backing: :column), never
-    # via resource_tokens -- it has no coding and no token rows.
+    # via resource_tokens -- it has no coding and no token rows. _tag (meta.tag) is an
+    # ordinary resource_tokens-backed token for every type; its rows come from
+    # TokenExtractor::SYSTEM_TOKENS. It has no column, so it cannot be a _sort key.
     SYSTEM_PARAMS = {
       "_id" => { type: :token, column: :id, backing: :column },
-      "_lastUpdated" => { type: :datetime, column: :last_updated }
+      "_lastUpdated" => { type: :datetime, column: :last_updated },
+      "_tag" => { type: :token }
     }.freeze
 
     Result = Struct.new(:records, :total, :count, :offset, keyword_init: true)

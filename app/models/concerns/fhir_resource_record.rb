@@ -20,9 +20,10 @@ module FhirResourceRecord
     end
 
     # The declarative param_name -> token spec map (see Fhir::ExtractionDefinitions::*::TOKENS),
-    # driving sync_tokens! via Fhir::TokenExtractor.
+    # plus the tokens common to every type (_tag), driving sync_tokens! via
+    # Fhir::TokenExtractor.
     def token_extraction_fields
-      Fhir::ResourceRegistry.entry_for(polymorphic_name).fetch(:token_extraction)
+      Fhir::TokenExtractor::SYSTEM_TOKENS.merge(Fhir::ResourceRegistry.entry_for(polymorphic_name).fetch(:token_extraction))
     end
 
     # Additional identifier locations beyond the top-level `identifier` element
