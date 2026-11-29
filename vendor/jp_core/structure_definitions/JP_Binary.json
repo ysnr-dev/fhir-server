@@ -86,6 +86,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "extensionまたはvalue[x]のいずれかが必要です。両方ではありません。",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -148,7 +156,10 @@
         },
         "type": [
           {
-            "code": "canonical"
+            "code": "canonical",
+            "targetTypes": [
+              "StructureDefinition"
+            ]
           }
         ]
       },

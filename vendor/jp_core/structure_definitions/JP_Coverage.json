@@ -12,7 +12,33 @@
           "path": "Coverage",
           "min": 0,
           "max": "*"
-        }
+        },
+        "constraint": [
+          {
+            "key": "dom-2",
+            "severity": "error",
+            "human": "リソースが別のリソースに含まれている場合、ネストされたリソースを含めてはなりません / If the resource is contained in another resource, it SHALL NOT contain nested Resources",
+            "expression": "contained.contained.empty()"
+          },
+          {
+            "key": "dom-3",
+            "severity": "error",
+            "human": "リソースが別のリソースに含まれている場合、それはリソースの他の場所から参照されるか、含有リソースを参照するものとします / If the resource is contained in another resource, it SHALL be referred to from elsewhere in the resource or SHALL refer to the containing resource",
+            "expression": "contained.where((('#'+id in (%resource.descendants().reference | %resource.descendants().as(canonical) | %resource.descendants().as(uri) | %resource.descendants().as(url))) or descendants().where(reference = '#').exists() or descendants().where(as(canonical) = '#').exists() or descendants().where(as(canonical) = '#').exists()).not()).trace('unmatched', id).empty()"
+          },
+          {
+            "key": "dom-4",
+            "severity": "error",
+            "human": "リソースが別のリソースに含まれている場合、meta.versionidもmeta.lastupdatedも持ってはならない。 / If a resource is contained in another resource, it SHALL NOT have a meta.versionId or a meta.lastUpdated",
+            "expression": "contained.meta.versionId.empty() and contained.meta.lastUpdated.empty()"
+          },
+          {
+            "key": "dom-5",
+            "severity": "error",
+            "human": "別のリソースにリソースが含まれている場合、セキュリティラベルはありません / If a resource is contained in another resource, it SHALL NOT have a security label",
+            "expression": "contained.meta.security.empty()"
+          }
+        ]
       },
       {
         "id": "Coverage.id",
@@ -137,6 +163,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -156,6 +190,14 @@
             "profile": [
               "http://jpfhir.jp/fhir/core/Extension/StructureDefinition/JP_Coverage_InsuredPersonSymbol"
             ]
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -177,6 +219,14 @@
               "http://jpfhir.jp/fhir/core/Extension/StructureDefinition/JP_Coverage_InsuredPersonNumber"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -197,6 +247,14 @@
               "http://jpfhir.jp/fhir/core/Extension/StructureDefinition/JP_Coverage_InsuredPersonSubNumber"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -212,6 +270,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -296,6 +362,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -400,7 +474,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Organization"
+            ]
           }
         ]
       },
@@ -460,6 +537,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -564,7 +649,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Organization"
+            ]
           }
         ]
       },
@@ -620,7 +708,12 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Patient",
+              "RelatedPerson",
+              "Organization"
+            ]
           }
         ]
       },
@@ -636,7 +729,11 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Patient",
+              "RelatedPerson"
+            ]
           }
         ]
       },
@@ -668,7 +765,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Patient"
+            ]
           }
         ]
       },
@@ -736,7 +836,12 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Organization",
+              "Patient",
+              "RelatedPerson"
+            ]
           }
         ]
       },
@@ -786,6 +891,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -801,6 +914,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -934,6 +1055,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -949,6 +1078,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1012,6 +1149,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -1069,6 +1214,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1236,6 +1389,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -1251,6 +1412,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1318,7 +1487,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Contract"
+            ]
           }
         ]
       }

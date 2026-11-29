@@ -1,0 +1,17 @@
+{
+  "url": "http://jpfhir.jp/fhir/core/CodeSystem/JP_ConditionDiseaseOutcomeReceipt_CS",
+  "concept": [
+    {
+      "code": "1"
+    },
+    {
+      "code": "2"
+    },
+    {
+      "code": "3"
+    },
+    {
+      "code": "4"
+    }
+  ]
+}

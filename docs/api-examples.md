@@ -68,7 +68,7 @@ curl -s "http://localhost:3000/ServiceRequest?reason-reference=Condition/{condit
 | `PATCH` | `/{Resource}/:id` | 部分更新（JSON Patch, RFC 6902。`Content-Type: application/json-patch+json`） |
 | `DELETE` | `/{Resource}/:id` | 削除（論理削除） |
 | `DELETE` | `/{Resource}?{criteria}` | 条件付き削除（該当全件を削除。`conditionalDelete: "multiple"`） |
-| `GET` | `/{Resource}` | 検索（Bundle）。チェーン検索（3 セグメントまでの多段対応）・`_has`・`_include`/`_revinclude`・`_sort`・`_count`（上限 500）/`_offset`・`_summary`（`true` / `text` / `data` / `count`）/`_elements`・`_total`・`_tag`（全リソース型）・`:missing`・`:not`（token / uri 型）・`Prefer: handling=strict` 等に対応 |
+| `GET` | `/{Resource}` | 検索（Bundle）。チェーン検索（3 セグメントまでの多段対応）・`_has`・`_include`/`_revinclude`・`_sort`・`_count`（上限 500）/`_offset`・`_summary`（`true` / `text` / `data` / `count`）/`_elements`・`_total`・`_tag`（全リソース型）・`:missing`・`:not`（token / uri 型）・`:text`（token 型）・`identifier:of-type`・`:identifier`（reference 型）・composite 検索（Observation）・`Prefer: handling=strict` 等に対応。修飾子と composite の詳細は下の「検索の修飾子と composite 検索」 |
 | `POST` | `/{Resource}/_search` | 検索条件をボディ（`application/x-www-form-urlencoded`）で渡す検索。結果は `GET /{Resource}` と同じ。識別子や氏名が URL・アクセスログ・監査ログの `request_path` に残らない。URL 側のパラメータとは AND で合成される。ボディがあるのに他の Content-Type なら 415 |
 | `GET` / `POST` | `/Patient/:id/{Resource}`、`/Patient/:id/{Resource}/_search` | 患者コンパートメント検索。その患者に属するリソースだけを対象に、通常の検索パラメータをすべて使える（`$everything` と同じ所属判定）。患者が無ければ 404、削除済みなら 410、コンパートメントに属さない型（`Medication` など）は 400 |
 | `GET` | `/{Resource}/$distinct-dates` | 独自 operation: date 検索パラメータが取る値の重複なし集合（新しい順）。`date-param`（必須）・`precision=day\|full`・`timezone=±HH:MM`（既定はサーバーのローカルゾーン）・`limit`・`count=true`（日付ごとの件数） |
@@ -95,6 +95,43 @@ curl -s "http://localhost:3000/ServiceRequest?reason-reference=Condition/{condit
 すべての FHIR リクエスト（認証拒否 401/403 を含む）は AuditEvent として自動記録されます。
 記録には操作種別・対象リソース・結果ステータス・認証クライアント（匿名アクセスは anonymous）が含まれ、
 API からは読み取り専用です。認証有効時、監査ログの参照には `system/AuditEvent.read` 相当のスコープが必要です。
+
+## 検索の修飾子と composite 検索
+
+| 書き方 | 意味 |
+|---|---|
+| `identifier:of-type=system\|code\|value` | `Identifier.type` のコードと `value` が**同じ Identifier** で一致するもの。3 つとも必須 |
+| `identifier:text=カルテ` | `Identifier.type.text` の前方一致（大文字小文字を区別しない） |
+| `code:text=ヘモ` | token 型全般。`CodeableConcept.text` / `Coding.display` の前方一致。表示名を持たないプリミティブな code（`status` など）には使えない |
+| `subject:identifier=system\|value` | reference 型。参照要素そのものが持つ論理参照（`Reference.identifier`）に一致するもの。参照**先**リソースの識別子で引くのはチェーン検索（`subject.identifier=...`） |
+| `value-quantity=ge7\|http://unitsofmeasure.org\|%` | 数値に加えて単位の一致を見る。`\|system\|code` は両方、`\|\|code` は `code` か `unit` のどちらか。単位換算（mg と g など）はしない |
+
+`:text` と `Reference.identifier` の `\|value` 形式は `content` を直接読むため索引が効きません。患者や日付など
+他の条件と組み合わせて使ってください。
+
+**Observation の component / composite 検索**（値の区切りは `$`、カンマは組ごとの OR）
+
+| パラメータ | 型 | 意味 |
+|---|---|---|
+| `component-code` | token | `component[].code` |
+| `combo-code` | token | `code` または `component[].code` |
+| `component-value-quantity` | quantity | `component[].valueQuantity` |
+| `combo-value-quantity` | quantity | `valueQuantity` または `component[].valueQuantity` |
+| `code-value-quantity` | composite | `code` と `valueQuantity` の組 |
+| `component-code-value-quantity` | composite | **同じ component 要素**の `code` と `valueQuantity` の組 |
+| `combo-code-value-quantity` | composite | 上の 2 つのどちらか |
+
+```bash
+# HbA1c が 8 以上、または ヘモグロビンが 10 未満
+curl -s 'http://localhost:3000/Observation?code-value-quantity=http://loinc.org|4548-4$ge8,http://loinc.org|718-7$lt10'
+
+# 収縮期血圧（component）が 140 以上。拡張期の値には反応しない
+curl -s 'http://localhost:3000/Observation?component-code-value-quantity=http://loinc.org|8480-6$ge140'
+```
+
+composite には `:missing` などの修飾子と `_sort` は使えません。`component-code` / `combo-code` は
+`resource_tokens` を使うので、既存データがある環境では `bin/rails fhir:reindex_tokens RESOURCE_TYPE=Observation`
+を一度実行してください。
 
 ## Patient の例
 

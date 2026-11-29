@@ -30,9 +30,11 @@ module Fhir
     def rows(content, tokens_spec)
       resource = content || {}
 
-      tokens_spec.flat_map do |param_name, spec|
-        node = dig_path(resource, spec[:path])
-        pairs(node, spec[:kind]).filter_map do |system, code|
+      tokens_spec.flat_map do |param_name, specs|
+        # A param may read several elements (combo-code: Observation.code and
+        # every component.code), given as an array of specs.
+        found = Array.wrap(specs).flat_map { |spec| pairs(dig_path(resource, spec[:path]), spec[:kind]) }
+        found.uniq.filter_map do |system, code|
           next if code.blank?
 
           { param_name: param_name.to_s, system: system.presence, code: code }

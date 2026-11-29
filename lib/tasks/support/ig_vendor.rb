@@ -41,7 +41,8 @@ module IgVendor
     puts "Resolved closure: #{closure[:structure_definitions].size} StructureDefinition(s), " \
          "#{closure[:value_sets].size} ValueSet(s), #{closure[:code_systems].size} CodeSystem(s)"
 
-    write_vendor(closure, vendor_root: vendor_root, package_version: package_version, package_url: package_url)
+    write_vendor(closure, vendor_root: vendor_root, package_version: package_version, package_url: package_url,
+                          index_by_url: index_by_url)
     puts "Wrote #{vendor_root}"
   end
 
@@ -90,9 +91,11 @@ module IgVendor
 
   # --- transitive closure ----------------------------------------------------
 
+  # Every profile a registry entry can be held to: its default plus the
+  # variants a client may claim in meta.profile (Fhir::ResourceRegistry.profiles_for).
   def registry_seed_profiles(index_by_url, follow)
     Fhir::ResourceRegistry::ENTRIES.values
-                                   .map { |entry| entry[:profile] }
+                                   .flat_map { |entry| [entry[:profile], *entry[:profile_variants]] }
                                    .compact
                                    .select { |url| follow.call(url, index_by_url) }
                                    .uniq
@@ -108,9 +111,9 @@ module IgVendor
   # predicate accepts are pursued -- base HL7 definitions are never vendored,
   # because a resource's snapshot already has all inherited base elements
   # expanded inline. `type[].targetProfile` (Reference targets) is
-  # intentionally NOT followed: reference validation stays structural-only
-  # (existing FieldExtractor/ResourceValidator behavior), matching the
-  # documented scope of this engine.
+  # intentionally NOT followed: the validator only checks the TYPE of a
+  # reference's target, so each targetProfile is reduced to its resource type
+  # at trim time (see #target_types) instead of vendoring the target profiles.
   def compute_closure(index_by_url, follow)
     structure_definitions = {}
     value_set_queue = []
@@ -190,15 +193,63 @@ module IgVendor
 
   # --- trimming ---------------------------------------------------------------
 
-  def strip_structure_definition(definition)
+  def strip_structure_definition(definition, index_by_url)
     {
       "url" => definition["url"],
       "type" => definition["type"],
-      "snapshot" => { "element" => Array(definition.dig("snapshot", "element")).map { |e| strip_element(e) } }
+      "snapshot" => {
+        "element" => Array(definition.dig("snapshot", "element")).map { |e| strip_element(e, index_by_url) }
+      }
     }
   end
 
-  def strip_element(element)
+  BASE_DEFINITION_PREFIX = "http://hl7.org/fhir/StructureDefinition/".freeze
+  BEST_PRACTICE_EXTENSION = "http://hl7.org/fhir/StructureDefinition/elementdefinition-bestpractice".freeze
+
+  def strip_type(type, index_by_url)
+    trimmed = type.slice("code", "profile")
+    types = target_types(type["targetProfile"], index_by_url)
+    trimmed["targetTypes"] = types if types
+    trimmed
+  end
+
+  # Reduces Reference.targetProfile to the resource types a reference may point
+  # at. A profile shipped in this package gives its `type`; a base HL7 resource
+  # definition names its type in the URL. Returns nil -- "unknown, do not
+  # check" -- when any target cannot be resolved (a profile from another IG)
+  # or the reference may point at anything (Reference(Any)): a partial list
+  # would reject valid references.
+  def target_types(target_profiles, index_by_url)
+    return nil if target_profiles.blank?
+
+    types = target_profiles.map do |url|
+      canonical = strip_version(url)
+      definition = index_by_url[canonical]
+      next definition["type"] if definition
+
+      name = canonical.delete_prefix(BASE_DEFINITION_PREFIX)
+      name if canonical.start_with?(BASE_DEFINITION_PREFIX) && name.match?(/\A[A-Z][A-Za-z]+\z/)
+    end
+    return nil if types.any?(&:nil?) || types.intersect?(%w[Resource DomainResource])
+
+    types.uniq
+  end
+
+  # FHIRPath invariants, for Fhir::Profile::Validator. Two kinds are left out:
+  #   ele-1  sits on every element of every snapshot (thousands of copies) and
+  #          only says "not empty", which the JSON shape checks already cover.
+  #   best-practice constraints (dom-6: "should have a narrative") are advice,
+  #          not conformance.
+  def strip_constraints(element)
+    Array(element["constraint"]).filter_map do |constraint|
+      next if constraint["expression"].blank? || constraint["key"] == "ele-1"
+      next if Array(constraint["extension"]).any? { |e| e["url"] == BEST_PRACTICE_EXTENSION && e["valueBoolean"] }
+
+      constraint.slice("key", "severity", "human", "expression")
+    end
+  end
+
+  def strip_element(element, index_by_url)
     # `id` (not just `path`) is required: it's the only field that carries
     # slice scoping in dotted form (e.g. "MedicationRequest.identifier:
     # rpNumber.system" vs plain path "MedicationRequest.identifier.system"),
@@ -209,7 +260,9 @@ module IgVendor
     trimmed["min"] = element["min"] if element.key?("min")
     trimmed["max"] = element["max"] if element.key?("max")
     trimmed["base"] = element["base"].slice("path", "min", "max") if element["base"]
-    trimmed["type"] = element["type"].map { |t| t.slice("code", "profile") } if element["type"]
+    trimmed["type"] = element["type"].map { |t| strip_type(t, index_by_url) } if element["type"]
+    constraints = strip_constraints(element)
+    trimmed["constraint"] = constraints if constraints.any?
     trimmed["binding"] = element["binding"].slice("strength", "valueSet") if element["binding"]
     trimmed["contentReference"] = element["contentReference"] if element["contentReference"]
     element.each do |key, value|
@@ -274,14 +327,15 @@ module IgVendor
     index
   end
 
-  def write_vendor(closure, vendor_root:, package_version:, package_url:)
+  def write_vendor(closure, vendor_root:, package_version:, package_url:, index_by_url:)
     FileUtils.rm_rf(vendor_root)
     FileUtils.mkdir_p(vendor_root)
 
     index = {
       "structure_definitions" => write_definitions(closure[:structure_definitions], "structure_definitions",
-                                                   "StructureDefinition", vendor_root,
-                                                   &method(:strip_structure_definition)),
+                                                   "StructureDefinition", vendor_root) do |definition|
+        strip_structure_definition(definition, index_by_url)
+      end,
       "value_sets" => write_definitions(closure[:value_sets], "value_sets", "ValueSet", vendor_root,
                                         &method(:strip_value_set)),
       "code_systems" => write_definitions(closure[:code_systems], "code_systems", "CodeSystem", vendor_root,

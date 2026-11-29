@@ -12,7 +12,21 @@
           "path": "Quantity",
           "min": 0,
           "max": "*"
-        }
+        },
+        "constraint": [
+          {
+            "key": "qty-3",
+            "severity": "error",
+            "human": "ユニットのコードが存在する場合、システムも存在するものとします / If a code for the unit is present, the system SHALL also be present",
+            "expression": "code.empty() or system.exists()"
+          },
+          {
+            "key": "sqty-1",
+            "severity": "error",
+            "human": "コンパレータは、単純なQuantityで使用されません / The comparator is not used on a SimpleQuantity",
+            "expression": "comparator.empty()"
+          }
+        ]
       },
       {
         "id": "Quantity.id",
@@ -53,6 +67,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },

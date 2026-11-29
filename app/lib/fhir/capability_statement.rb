@@ -18,7 +18,8 @@ module Fhir
       reference: "reference",
       token_or_text: "token",
       uri: "uri",
-      quantity: "quantity"
+      quantity: "quantity",
+      composite: "composite"
     }.freeze
 
     module_function
@@ -80,7 +81,7 @@ module Fhir
 
     def resource_component(resource_type)
       entry = ResourceRegistry.entry_for(resource_type)
-      {
+      component = {
         "type" => resource_type,
         "profile" => entry.fetch(:profile),
         "interaction" => RESOURCE_INTERACTIONS.map { |code| { "code" => code } },
@@ -97,6 +98,9 @@ module Fhir
         "searchParam" => search_params(entry.fetch(:search_params)),
         "operation" => operations(resource_type)
       }
+      # The variants a client may claim in meta.profile instead of the default.
+      variants = ResourceRegistry.profile_variants(resource_type)
+      variants.any? ? component.merge("supportedProfile" => variants) : component
     end
 
     # The audit trail is outside ResourceRegistry (server-generated, read-only),

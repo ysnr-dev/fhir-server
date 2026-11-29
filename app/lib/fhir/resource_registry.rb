@@ -18,7 +18,10 @@ module Fhir
         search_params: SearchDefinitions::MedicationRequest::PARAMS,
         extraction: ExtractionDefinitions::MedicationRequest::FIELDS,
         token_extraction: ExtractionDefinitions::MedicationRequest::TOKENS,
-        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationRequest"
+        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationRequest",
+        profile_variants: [
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationRequest_Injection"
+        ]
       },
       "Medication" => {
         model: Medication,
@@ -34,7 +37,10 @@ module Fhir
         search_params: SearchDefinitions::MedicationDispense::PARAMS,
         extraction: ExtractionDefinitions::MedicationDispense::FIELDS,
         token_extraction: ExtractionDefinitions::MedicationDispense::TOKENS,
-        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationDispense"
+        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationDispense",
+        profile_variants: [
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationDispense_Injection"
+        ]
       },
       "MedicationAdministration" => {
         model: MedicationAdministration,
@@ -42,7 +48,10 @@ module Fhir
         search_params: SearchDefinitions::MedicationAdministration::PARAMS,
         extraction: ExtractionDefinitions::MedicationAdministration::FIELDS,
         token_extraction: ExtractionDefinitions::MedicationAdministration::TOKENS,
-        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationAdministration"
+        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationAdministration",
+        profile_variants: [
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationAdministration_Injection"
+        ]
       },
       "MedicationStatement" => {
         model: MedicationStatement,
@@ -50,7 +59,10 @@ module Fhir
         search_params: SearchDefinitions::MedicationStatement::PARAMS,
         extraction: ExtractionDefinitions::MedicationStatement::FIELDS,
         token_extraction: ExtractionDefinitions::MedicationStatement::TOKENS,
-        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationStatement"
+        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationStatement",
+        profile_variants: [
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationStatement_Injection"
+        ]
       },
       "Observation" => {
         model: Observation,
@@ -58,7 +70,23 @@ module Fhir
         search_params: SearchDefinitions::Observation::PARAMS,
         extraction: ExtractionDefinitions::Observation::FIELDS,
         token_extraction: ExtractionDefinitions::Observation::TOKENS,
-        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_Common"
+        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_Common",
+        profile_variants: [
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_LabResult",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_VitalSigns",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_BodyMeasurement",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_PhysicalExam",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_SocialHistory",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_Microbiology",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_Electrocardiogram",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_Endoscopy",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_Radiology_Findings",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_Radiology_Impression",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_DentalOral_eCS",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_DentalOral_ToothExistence",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_DentalOral_MissingToothCondition",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_DentalOral_ToothTreatmentCondition"
+        ]
       },
       "Specimen" => {
         model: Specimen,
@@ -80,7 +108,10 @@ module Fhir
         # two are equally strict for this engine -- same 1..1 status/subject,
         # same JP_DICOMModality_VS binding -- so Radiology is registered as the
         # general-purpose one; Endoscopy only narrows reference target types.
-        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_ImagingStudy_Radiology"
+        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_ImagingStudy_Radiology",
+        profile_variants: [
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_ImagingStudy_Endoscopy"
+        ]
       },
       "DiagnosticReport" => {
         model: DiagnosticReport,
@@ -88,7 +119,14 @@ module Fhir
         search_params: SearchDefinitions::DiagnosticReport::PARAMS,
         extraction: ExtractionDefinitions::DiagnosticReport::FIELDS,
         token_extraction: ExtractionDefinitions::DiagnosticReport::TOKENS,
-        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_DiagnosticReport_Common"
+        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_DiagnosticReport_Common",
+        profile_variants: [
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_DiagnosticReport_LabResult",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_DiagnosticReport_Radiology",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_DiagnosticReport_Endoscopy",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_DiagnosticReport_Microbiology",
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_DiagnosticReport_DentalOral"
+        ]
       },
       "ServiceRequest" => {
         model: ServiceRequest,
@@ -198,7 +236,10 @@ module Fhir
         search_params: SearchDefinitions::Condition::PARAMS,
         extraction: ExtractionDefinitions::Condition::FIELDS,
         token_extraction: ExtractionDefinitions::Condition::TOKENS,
-        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Condition"
+        profile: "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Condition",
+        profile_variants: [
+          "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Condition_Diagnosis"
+        ]
       },
       "AllergyIntolerance" => {
         model: AllergyIntolerance,
@@ -365,6 +406,40 @@ module Fhir
 
     def types
       ENTRIES.keys
+    end
+
+    # --- profiles ---------------------------------------------------------------
+    #
+    # Every entry has one default `profile`, which Fhir::Meta stamps on every
+    # instance and the validator holds it to. Where JP Core splits a resource
+    # type into several profiles (Observation: lab result / vital signs / ...,
+    # ImagingStudy: radiology / endoscopy), the others are `profile_variants`:
+    # a client opts into one by claiming it in meta.profile on write. The claim
+    # is then stored, rendered instead of the default, and is what the resource
+    # is validated against. Nothing is inferred from content -- which profile a
+    # resource is meant to conform to is the author's statement.
+
+    def default_profile(resource_type)
+      ENTRIES.dig(resource_type, :profile)
+    end
+
+    def profile_variants(resource_type)
+      ENTRIES.dig(resource_type, :profile_variants) || []
+    end
+
+    # The variants a resource claims in meta.profile, in the registry's order.
+    # Anything else in meta.profile (the default, an unknown URL) is not a claim
+    # this server can honor and is ignored.
+    def claimed_profiles(resource)
+      return [] unless resource.is_a?(Hash)
+
+      claimed = Array.wrap(resource.dig("meta", "profile")).map { |url| url.to_s.split("|").first }
+      profile_variants(resource["resourceType"]) & claimed
+    end
+
+    # What the resource is held to: its claimed variants, else the default.
+    def profiles_for(resource)
+      claimed_profiles(resource).presence || [default_profile(resource["resourceType"])].compact
     end
   end
 end

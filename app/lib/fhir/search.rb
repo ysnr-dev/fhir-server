@@ -17,18 +17,37 @@ module Fhir
     DATE_PREFIX_PATTERN = /\A(eq|ne|ge|le|gt|lt|sa|eb|ap)(\d.*)\z/.freeze
     SUPPORTED_DATE_PREFIXES = %w[eq ne ge le gt lt sa eb ap].freeze
 
-    # quantity は数値の比較だけ(prefix eq ne ge le gt lt。省略は eq)。`5.4|system|unit` の単位は
-    # 読み捨てる: 単位は項目(code)で決まる前提で、単位換算はしない。
-    NUMBER_PREFIX_PATTERN = /\A(eq|ne|ge|le|gt|lt)?(-?\d+(?:\.\d+)?)(?:\|.*)?\z/.freeze
+    # quantity は `[prefix]number[|system|code]`(prefix は eq ne ge le gt lt。省略は eq)。
+    # 単位は一致だけを見る: `5.4|system|code` は system と code の両方、`5.4||code` は
+    # code か unit のどちらか。単位換算(mg と g など)はしない。
+    QUANTITY_PATTERN = /\A(eq|ne|ge|le|gt|lt)?(-?\d+(?:\.\d+)?)(?:\|([^|]*)(?:\|(.*))?)?\z/.freeze
+    QUANTITY_SQL_OPERATORS = { "eq" => "=", "ne" => "<>", "ge" => ">=", "gt" => ">", "le" => "<=", "lt" => "<" }.freeze
+    QUANTITY_JSONPATH_OPERATORS = QUANTITY_SQL_OPERATORS.merge("eq" => "==", "ne" => "!=").freeze
 
     STRING_MODIFIERS = %w[exact contains].freeze
 
-    # :not is supported on token and uri params only (reference/date negation
-    # is not implemented). Comma values negate as a set: `status:not=a,b`
-    # matches resources whose value is neither a nor b -- including resources
-    # that have no value at all, per the spec's definition of :not.
-    TOKEN_MODIFIERS = %w[not].freeze
+    # :not is supported on token and uri params only (the spec defines it for
+    # token; reference/date negation is not implemented). Comma values negate as
+    # a set: `status:not=a,b` matches resources whose value is neither a nor b
+    # -- including resources that have no value at all, per the spec's
+    # definition of :not.
     URI_MODIFIERS = %w[not].freeze
+    # identifier:of-type=system|code|value matches Identifier.type + value;
+    # identifier:text matches Identifier.type.text.
+    IDENTIFIER_MODIFIERS = %w[of-type text].freeze
+
+    # Where :text looks, relative to the token's element, per extraction kind
+    # (Fhir::TokenExtractor). Primitive codes have no text or display, so :text
+    # is unsupported on them.
+    TOKEN_TEXT_SUFFIXES = {
+      codeable_concept: %w[text coding.display],
+      codeable_concept_list: %w[text coding.display],
+      coding: %w[display],
+      coding_list: %w[display],
+      coding_list_nested: %w[display],
+      identifier: %w[type.text]
+    }.freeze
+    IDENTIFIER_TEXT_PATHS = ['$."identifier"."type"."text"'].freeze
 
     # :missing accepts exactly one value, true or false; anything else makes the
     # clause unsupported (rejected in conditional criteria, skipped in search).
@@ -68,6 +87,8 @@ module Fhir
       @resource_type = resource_type
       @model = entry.fetch(:model)
       @search_param_defs = entry.fetch(:search_params)
+      @token_specs = TokenExtractor::SYSTEM_TOKENS.merge(entry.fetch(:token_extraction))
+      @extraction = entry.fetch(:extraction)
       @search_params = search_params
       @context = context
       @chain_depth = chain_depth
@@ -141,7 +162,7 @@ module Fhir
     private
 
     attr_reader :resource_type, :model, :search_param_defs, :search_params, :context, :chain_depth, :include_deleted,
-                :compartment_patient_id
+                :compartment_patient_id, :token_specs, :extraction
 
     def definitions
       @definitions ||= SYSTEM_PARAMS.merge(search_param_defs)
@@ -159,12 +180,23 @@ module Fhir
       alias_index[name] || name
     end
 
-    def supported_modifier?(definition, modifier)
+    def supported_modifier?(definition, clause)
+      modifier = clause.modifier
       return true if modifier.nil?
-      return true if definition[:type] == :token && TOKEN_MODIFIERS.include?(modifier)
-      return true if definition[:type] == :uri && URI_MODIFIERS.include?(modifier)
 
-      %i[string token_or_text].include?(definition[:type]) && STRING_MODIFIERS.include?(modifier)
+      case definition[:type]
+      when :token then modifier == "not" || text_modifier?(clause)
+      when :token_or_text then STRING_MODIFIERS.include?(modifier) || text_modifier?(clause)
+      when :string then STRING_MODIFIERS.include?(modifier)
+      when :uri then URI_MODIFIERS.include?(modifier)
+      when :identifier then IDENTIFIER_MODIFIERS.include?(modifier)
+      when :reference then modifier == "identifier" && reference_element_path(definition).present?
+      else false
+      end
+    end
+
+    def text_modifier?(clause)
+      clause.modifier == "text" && token_text_paths(clause.name).any?
     end
 
     # Single source of truth for whether (and how) a clause is honored, shared
@@ -187,10 +219,14 @@ module Fhir
       return nil unless definition
 
       if clause.modifier == "missing"
+        # A composite has no single element to be missing, and a per-component
+        # value has no column to ask.
+        return nil if definition[:type] == :composite || definition[:component]
+
         return MISSING_VALUES.include?(clause.values) ? [:missing, definition] : nil
       end
 
-      supported_modifier?(definition, clause.modifier) ? [:plain, definition] : nil
+      supported_modifier?(definition, clause) ? [:plain, definition] : nil
     end
 
     def apply_resolution(scope, resolution, clause)
@@ -387,7 +423,8 @@ module Fhir
       when :identifier then identifier_fragment(scope, clause)
       when :token_or_text then token_or_text_fragment(scope, definition, clause)
       when :uri then uri_fragment(scope, definition[:column], clause)
-      when :quantity then quantity_fragment(scope, definition[:column], clause)
+      when :quantity then quantity_fragment(scope, definition, clause)
+      when :composite then composite_fragment(scope, definition, clause)
       else raise ArgumentError, "Unknown search param type: #{definition[:type]}"
       end
     end
@@ -472,6 +509,8 @@ module Fhir
     # primary-key column directly. The flat token columns (status, class_code, ...)
     # exist for _sort only and take no part in matching.
     def token_fragment(scope, definition, clause)
+      return json_text_fragment(scope, token_text_paths(clause.name), clause) if clause.modifier == "text"
+
       negate = clause.modifier == "not"
       if definition[:backing] == :column
         return column_token_fragment(scope, definition[:column], clause, negate: negate)
@@ -529,6 +568,8 @@ module Fhir
     # token subquery is embedded via to_sql so it can be OR-combined with the text
     # fragments, mirroring has_fragment.
     def token_or_text_fragment(scope, definition, clause)
+      return json_text_fragment(scope, token_text_paths(clause.name), clause) if clause.modifier == "text"
+
       mode = string_mode(clause.modifier)
       token_ids = token_id_scope(canonical_name(clause.name), clause.values)
 
@@ -540,9 +581,39 @@ module Fhir
       where_or(scope, fragments)
     end
 
+    # --- :text (token / identifier) --------------------------------------------
+
+    # The jsonpaths :text reads for a token param: the CodeableConcept.text /
+    # Coding.display / Identifier.type.text next to wherever its codes are
+    # extracted from. Empty when the param is a primitive code (or _id).
+    def token_text_paths(name)
+      Array.wrap(token_specs[canonical_name(name)]).flat_map do |spec|
+        TOKEN_TEXT_SUFFIXES.fetch(spec[:kind], []).map { |suffix| json_path("#{spec[:path]}.#{suffix}".split(".")) }
+      end
+    end
+
+    # Keys are quoted so a path segment can never be read as jsonpath syntax.
+    # Lax mode (the default) unwraps arrays at every step, which is how one path
+    # covers both a single CodeableConcept and a list of them.
+    def json_path(segments)
+      "$#{segments.map { |segment| ".#{segment.to_json}" }.join}"
+    end
+
+    # :text is a string search (case-insensitive prefix) over the display text.
+    # It reads `content` directly -- no index -- so it is meant to narrow an
+    # already selective search, not to drive one.
+    def json_text_fragment(scope, paths, clause)
+      sql = "EXISTS (SELECT 1 FROM jsonb_path_query(#{model.table_name}.content, ?::jsonpath) AS t(v) " \
+            "WHERE t.v #>> '{}' ILIKE ?)"
+      where_or(scope, clause.values.product(paths).map { |value, path| [sql, [path, "#{like_escape(value)}%"]] })
+    end
+
     # --- :identifier ---------------------------------------------------------
 
     def identifier_fragment(scope, clause)
+      return json_text_fragment(scope, IDENTIFIER_TEXT_PATHS, clause) if clause.modifier == "text"
+      return identifier_of_type_fragment(scope, clause) if clause.modifier == "of-type"
+
       fragments = clause.values.map { |v| identifier_value_fragment(v) }
       return scope if fragments.empty?
 
@@ -564,6 +635,23 @@ module Fhir
       ["(system = ? AND value = ?)", [system, val]]
     end
 
+    # identifier:of-type=system|code|value -- the identifier's type coding AND its
+    # value, on the same Identifier (which is why this cannot go through
+    # resource_identifiers, where the type is not kept). All three parts are
+    # required by the spec; a malformed value matches nothing. Containment is
+    # GIN-indexed; both shapes are asked because `identifier` is 0..* on most
+    # types but a single Identifier on a few (Composition).
+    def identifier_of_type_fragment(scope, clause)
+      where_or(scope, clause.values.map do |raw|
+        system, code, value = raw.split("|", 3)
+        next ["FALSE", []] if [system, code, value].any?(&:blank?)
+
+        identifier = { "type" => { "coding" => [{ "system" => system, "code" => code }] }, "value" => value }
+        ["(#{model.table_name}.content @> ? OR #{model.table_name}.content @> ?)",
+         [{ "identifier" => [identifier] }.to_json, { "identifier" => identifier }.to_json]]
+      end)
+    end
+
     # --- :boolean --------------------------------------------------------------
 
     def boolean_fragment(scope, column, clause)
@@ -574,6 +662,8 @@ module Fhir
     # --- :reference --------------------------------------------------------------
 
     def reference_fragment(scope, definition, clause)
+      return reference_identifier_fragment(scope, definition, clause) if clause.modifier == "identifier"
+
       refs = clause.values.map { |v| qualify_reference(v, definition[:target_type]) }
       return scope if refs.empty?
 
@@ -590,30 +680,225 @@ module Fhir
       value.include?("/") ? value : "#{target_type}/#{value}"
     end
 
+    # subject:identifier=system|value matches the logical reference carried in
+    # the element itself (Reference.identifier) -- NOT the identifier of the
+    # resource a literal reference points to; that is a chain
+    # (subject.identifier=...).
+    def reference_identifier_fragment(scope, definition, clause)
+      path = reference_element_path(definition)
+      where_or(scope, clause.values.map { |value| reference_identifier_value_fragment(definition, path, value) })
+    end
+
+    # The four token forms. Three are jsonb containment (GIN-indexed); `|value`
+    # asks for the ABSENCE of a system, which containment cannot say, so it is a
+    # jsonpath filter instead.
+    def reference_identifier_value_fragment(definition, path, value)
+      system, separator, rest = value.partition("|")
+      identifier =
+        if separator.empty? then { "value" => value }
+        elsif system.empty? then nil
+        elsif rest.empty? then { "system" => system }
+        else { "system" => system, "value" => rest }
+        end
+
+      content = "#{model.table_name}.content"
+      unless identifier
+        # element_match (an extension's url) pins the array element before the
+        # path goes on into it.
+        head = json_path([path.first])
+        head += " ? (#{element_match_filter(definition)})" if definition[:element_match]
+        filter = "#{head}#{json_path(path.drop(1)).delete_prefix('$')} ? (@.\"value\" == $v && !exists(@.\"system\"))"
+        return ["jsonb_path_exists(#{content}, ?::jsonpath, ?::jsonb)", [filter, { "v" => rest }.to_json]]
+      end
+
+      document =
+        if definition[:multiple]
+          JsonbReference.containment(definition.merge(ref_path: definition[:ref_path][0..-2] + ["identifier"]), identifier)
+        else
+          JsonbReference.nest(path, identifier).to_json
+        end
+      ["#{content} @> ?", [document]]
+    end
+
+    # Key path from the resource root to the Reference's `identifier` child, or
+    # nil when the definition does not say where the Reference element is (a
+    # column filled by a transform) -- :identifier is then unsupported.
+    def reference_element_path(definition)
+      if definition[:multiple]
+        return nil unless definition[:ref_path]&.last == "reference"
+
+        [definition[:jsonb_key], *Array(definition[:nested_path]), *definition[:ref_path][0..-2], "identifier"]
+      else
+        spec = extraction[definition[:column]&.to_sym]
+        return nil unless spec && spec[:transform].nil? && spec[:path].to_s.end_with?(".reference")
+
+        spec[:path].split(".")[0..-2] + ["identifier"]
+      end
+    end
+
+    def element_match_filter(definition)
+      definition[:element_match].map { |key, value| "@.#{key.to_json} == #{value.to_json}" }.join(" && ")
+    end
+
     # --- :quantity ---------------------------------------------------------------
 
     # Observation.value-quantity のような数値の比較。値はカンマで OR、繰り返しで AND。
     # 読めない値はその値だけ捨てる(全部読めなければ絞り込み無しにはせず、何も当たらない)。
-    def quantity_fragment(scope, column, clause)
-      fragments = clause.values.filter_map { |value| quantity_value_fragment(column, value) }
+    #
+    # definition が指す場所は 2 通りあり、両方を持つ(combo-value-quantity)なら OR になる:
+    #   column + value_key  リソース直下の値(valueQuantity)。数値は抽出列、単位は content
+    #   component           component[] の各要素の値。content を jsonpath で見る
+    def quantity_fragment(scope, definition, clause)
+      fragments = clause.values.filter_map do |value|
+        quantity = parse_quantity(value)
+        quantity && any_of(quantity_sides(definition, quantity))
+      end
       return scope.none if fragments.empty?
 
       where_or(scope, fragments)
     end
 
-    def quantity_value_fragment(column, value)
-      match = value.match(NUMBER_PREFIX_PATTERN)
-      return nil unless match
+    def quantity_sides(definition, quantity)
+      sides = []
+      sides << column_quantity_fragment(definition, quantity) if definition[:column]
+      sides << component_fragment(definition[:component], quantity: quantity) if definition[:component]
+      sides
+    end
 
-      number = BigDecimal(match[2])
-      case match[1] || "eq"
-      when "eq" then ["#{column} = ?", [number]]
-      when "ne" then ["#{column} <> ?", [number]]
-      when "ge" then ["#{column} >= ?", [number]]
-      when "gt" then ["#{column} > ?", [number]]
-      when "le" then ["#{column} <= ?", [number]]
-      when "lt" then ["#{column} < ?", [number]]
+    def parse_quantity(value)
+      match = value.match(QUANTITY_PATTERN)
+      match && { operator: match[1] || "eq", number: match[2], system: match[3].presence, code: match[4].presence }
+    end
+
+    def column_quantity_fragment(definition, quantity)
+      conditions = ["#{definition[:column]} #{QUANTITY_SQL_OPERATORS.fetch(quantity[:operator])} ?"]
+      binds = [BigDecimal(quantity[:number])]
+
+      # value_key は定義の定数(クライアント入力ではない)。
+      field = ->(key) { "#{model.table_name}.content #>> '{#{definition[:value_key]},#{key}}'" }
+      if quantity[:system]
+        conditions << "#{field.call('system')} = ?"
+        binds << quantity[:system]
+        if quantity[:code]
+          conditions << "#{field.call('code')} = ?"
+          binds << quantity[:code]
+        end
+      elsif quantity[:code]
+        # system 無しの `5.4||mg` は code か unit のどちらかに一致すればよい(仕様)。
+        conditions << "(#{field.call('code')} = ? OR #{field.call('unit')} = ?)"
+        binds.push(quantity[:code], quantity[:code])
       end
+
+      ["(#{conditions.join(' AND ')})", binds]
+    end
+
+    # --- component[] (Observation) -------------------------------------------------
+
+    # 「同じ component 要素が」コードと値の両方を満たすことを聞く(血圧の収縮期が 140 以上、
+    # など)。要素をまたいだ一致では意味が変わるので、resource_tokens や抽出列ではなく
+    # content の配列を jsonpath のフィルタで見る。token / quantity は片方だけでもよい。
+    # spec は { array:, concept:, value: }(すべて定義の定数)。
+    def component_fragment(spec, token: nil, quantity: nil)
+      vars = {}
+      conditions = []
+      conditions << component_token_condition(spec, token, vars) if token
+      conditions << component_quantity_condition(spec, quantity, vars) if quantity
+
+      path = "$.#{spec[:array].to_json}[*] ? (#{conditions.join(' && ')})"
+      sql = "jsonb_path_exists(#{model.table_name}.content, ?::jsonpath, ?::jsonb)"
+      binds = [path, vars.to_json]
+
+      # コードが system|code / code で決まるときは GIN の効く包含を先に掛ける。
+      if (coding = token && token_coding(token))
+        sql = "(#{model.table_name}.content @> ? AND #{sql})"
+        binds.unshift({ spec[:array] => [{ spec[:concept] => { "coding" => [coding] } }] }.to_json)
+      end
+      [sql, binds]
+    end
+
+    def component_token_condition(spec, token, vars)
+      system, separator, code = token.partition("|")
+      condition =
+        if separator.empty?
+          vars["tc"] = token
+          "@.\"code\" == $tc"
+        elsif system.empty?
+          vars["tc"] = code
+          "@.\"code\" == $tc && !exists(@.\"system\")"
+        elsif code.empty?
+          vars["ts"] = system
+          "@.\"system\" == $ts"
+        else
+          vars.merge!("ts" => system, "tc" => code)
+          "@.\"system\" == $ts && @.\"code\" == $tc"
+        end
+      "exists(@.#{spec[:concept].to_json}.\"coding\"[*] ? (#{condition}))"
+    end
+
+    # The coding a token value pins down positively, for the containment
+    # prefilter; nil for `|code`, whose "no system" part containment cannot say.
+    def token_coding(token)
+      system, separator, code = token.partition("|")
+      return { "code" => token } if separator.empty?
+      return nil if system.empty?
+
+      code.empty? ? { "system" => system } : { "system" => system, "code" => code }
+    end
+
+    def component_quantity_condition(spec, quantity, vars)
+      value = "@.#{spec[:value].to_json}"
+      # 数値は QUANTITY_PATTERN を通った数字だけなので、JSON の数値としてそのまま渡せる
+      # (BigDecimal#to_json は文字列になり、jsonpath の数値比較に掛からない)。
+      vars["n"] = quantity[:number].include?(".") ? quantity[:number].to_f : quantity[:number].to_i
+      conditions = ["#{value}.\"value\" #{QUANTITY_JSONPATH_OPERATORS.fetch(quantity[:operator])} $n"]
+
+      if quantity[:system]
+        vars["qs"] = quantity[:system]
+        conditions << "#{value}.\"system\" == $qs"
+      end
+      if quantity[:code]
+        vars["qc"] = quantity[:code]
+        conditions << (quantity[:system] ? "#{value}.\"code\" == $qc" : "(#{value}.\"code\" == $qc || #{value}.\"unit\" == $qc)")
+      end
+      conditions.join(" && ")
+    end
+
+    # --- :composite ----------------------------------------------------------------
+
+    # code-value-quantity=http://loinc.org|718-7$ge13 -- `$` で区切った値の組を、同じ
+    # リソース(parts)または同じ component 要素(component)が満たすこと。カンマは組ごとの
+    # OR、繰り返しは AND。両方を持つ定義(combo-*)はどちらかで当たればよい。
+    #   parts      リソース直下の検索パラメータ名の組。それぞれの通常の検索を AND する
+    #   component  component[] の 1 要素の中でコードと値を見る(component_fragment)
+    # 読めない組は何も当てない(絞り込み無しにはしない)。
+    def composite_fragment(scope, definition, clause)
+      where_or(scope, clause.values.map do |value|
+        parts = value.split("$", -1)
+        parts.size == 2 && parts.none?(&:empty?) ? any_of(composite_sides(definition, parts)) : ["FALSE", []]
+      end)
+    end
+
+    def composite_sides(definition, values)
+      sides = []
+      sides << parts_fragment(definition[:parts], values) if definition[:parts]
+      if definition[:component] && (quantity = parse_quantity(values.last))
+        sides << component_fragment(definition[:component], token: values.first, quantity: quantity)
+      end
+      sides
+    end
+
+    def parts_fragment(names, values)
+      matching = names.zip(values).reduce(model.all) do |inner, (name, value)|
+        part = SearchParams::Clause.new(name: name, modifier: nil, values: [value])
+        apply_clause(inner, definition_for(name), part)
+      end
+      ["#{model.table_name}.id IN (#{matching.select(:id).to_sql})", []]
+    end
+
+    def any_of(fragments)
+      return ["FALSE", []] if fragments.empty?
+
+      ["(#{fragments.map(&:first).join(' OR ')})", fragments.flat_map(&:last)]
     end
 
     # --- :date / :datetime -------------------------------------------------------

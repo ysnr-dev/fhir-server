@@ -1,0 +1,10 @@
+{
+  "url": "http://jpfhir.jp/fhir/core/ValueSet/JP_DentalRootBodyStructure_VS",
+  "compose": {
+    "include": [
+      {
+        "system": "http://jpfhir.jp/fhir/core/CodeSystem/JP_DentalRootBodyStructure_CS"
+      }
+    ]
+  }
+}

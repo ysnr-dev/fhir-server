@@ -14,9 +14,19 @@ module Fhir
     module ElementTree
       Node = Struct.new(
         :id, :path, :name, :slice_name, :min, :max, :base_max, :types, :binding,
-        :fixed, :pattern, :slicing, :content_reference, :children, :slices, :discriminator,
+        :fixed, :pattern, :slicing, :content_reference, :children, :slices, :discriminator, :constraints,
         keyword_init: true
       )
+
+      # Slices whose discriminator is `profile` but whose definition does not
+      # carry the profile in `type[].profile`, so it cannot be read off the
+      # snapshot. JASPEHR slices QuestionnaireResponse.contained this way and
+      # names the profiles only in each slice's description; they are restated
+      # here, keyed by element id.
+      SLICE_PROFILES = {
+        "QuestionnaireResponse.contained:encounter" => "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Encounter",
+        "QuestionnaireResponse.contained:practitioner" => "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Practitioner"
+      }.freeze
 
       module_function
 
@@ -75,7 +85,8 @@ module Fhir
           content_reference: element["contentReference"],
           children: {},
           slices: [],
-          discriminator: nil
+          discriminator: nil,
+          constraints: Array(element["constraint"])
         )
       end
       private_class_method :node_for
@@ -112,31 +123,40 @@ module Fhir
       # to confirm that. A discriminator we can't resolve either way is left
       # nil, and Validator treats that slice as unmatchable (skips bucketing
       # it, never blocks the rest of the array).
-      # Sets each slice's `discriminator` to a resolved [{path:, value:}, ...]
-      # list only when EVERY declared discriminator is both a "value"-type
-      # discriminator (the only kind this engine supports) and successfully
-      # resolved (see #resolve_one). Otherwise it's set to nil, meaning
-      # "unmatchable" -- Validator must never treat that as an empty (i.e.
-      # vacuously-true, matches-everything) match list.
+      # Sets each slice's `discriminator` to a resolved list only when EVERY
+      # declared discriminator is of a supported kind and successfully
+      # resolved. Otherwise it's set to nil, meaning "unmatchable" -- Validator
+      # must never treat that as an empty (i.e. vacuously-true,
+      # matches-everything) match list. Supported kinds:
+      #   value    -> { path:, value: }   (see #resolve_one)
+      #   profile  -> { path:, profile: } on "$this" only: the item itself must
+      #               be an instance of the slice's profile (see #resolve_profile)
       def resolve_discriminators(index_by_id)
         index_by_id.each_value do |node|
           next if node.slicing.nil? || node.slices.empty?
 
           raw = Array(node.slicing["discriminator"])
-          value_discriminators = raw.select { |d| d["type"] == "value" }
 
           node.slices.each do |slice|
-            if value_discriminators.size != raw.size
-              slice.discriminator = nil
-              next
+            resolved = raw.filter_map do |discriminator|
+              case discriminator["type"]
+              when "value" then resolve_one(slice, discriminator["path"], index_by_id)
+              when "profile" then resolve_profile(slice, discriminator["path"])
+              end
             end
-
-            resolved = value_discriminators.filter_map { |d| resolve_one(slice, d["path"], index_by_id) }
-            slice.discriminator = resolved.size == value_discriminators.size ? resolved : nil
+            slice.discriminator = resolved.size == raw.size ? resolved : nil
           end
         end
       end
       private_class_method :resolve_discriminators
+
+      def resolve_profile(slice, discriminator_path)
+        return nil unless discriminator_path == "$this"
+
+        profile_url = slice.types.first&.dig("profile", 0) || SLICE_PROFILES[slice.id]
+        profile_url && { path: discriminator_path, profile: profile_url.split("|").first }
+      end
+      private_class_method :resolve_profile
 
       def resolve_one(slice, discriminator_path, index_by_id)
         local = index_by_id["#{slice.id}.#{discriminator_path}"]

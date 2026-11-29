@@ -12,7 +12,33 @@
           "path": "QuestionnaireResponse",
           "min": 0,
           "max": "*"
-        }
+        },
+        "constraint": [
+          {
+            "key": "dom-2",
+            "severity": "error",
+            "human": "If the resource is contained in another resource, it SHALL NOT contain nested Resources",
+            "expression": "contained.contained.empty()"
+          },
+          {
+            "key": "dom-3",
+            "severity": "error",
+            "human": "If the resource is contained in another resource, it SHALL be referred to from elsewhere in the resource or SHALL refer to the containing resource",
+            "expression": "contained.where((('#'+id in (%resource.descendants().reference | %resource.descendants().as(canonical) | %resource.descendants().as(uri) | %resource.descendants().as(url))) or descendants().where(reference = '#').exists() or descendants().where(as(canonical) = '#').exists() or descendants().where(as(canonical) = '#').exists()).not()).trace('unmatched', id).empty()"
+          },
+          {
+            "key": "dom-4",
+            "severity": "error",
+            "human": "If a resource is contained in another resource, it SHALL NOT have a meta.versionId or a meta.lastUpdated",
+            "expression": "contained.meta.versionId.empty() and contained.meta.lastUpdated.empty()"
+          },
+          {
+            "key": "dom-5",
+            "severity": "error",
+            "human": "If a resource is contained in another resource, it SHALL NOT have a security label",
+            "expression": "contained.meta.security.empty()"
+          }
+        ]
       },
       {
         "id": "QuestionnaireResponse.id",
@@ -86,6 +112,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -148,7 +182,10 @@
         },
         "type": [
           {
-            "code": "canonical"
+            "code": "canonical",
+            "targetTypes": [
+              "StructureDefinition"
+            ]
           }
         ]
       },
@@ -326,6 +363,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -345,6 +390,20 @@
             "profile": [
               "http://jpfhir.jp/fhir/clins/Extension/StructureDefinition/JP_eCS_InstitutionNumber"
             ]
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          },
+          {
+            "key": "valid-value-institutionNumberExtension",
+            "severity": "error",
+            "human": "施設番号　valueIdentifier.value値は、２桁都道府県番号、１桁医療機関区分(1|2|3)、７桁保険医療機関番号の連結１０桁とする。",
+            "expression": "value.ofType(Identifier).value.matches('[0-4][0-9][1-3][0-9]{7}')"
           }
         ]
       },
@@ -366,6 +425,14 @@
               "http://jpfhir.jp/fhir/clins/Extension/StructureDefinition/JP_eCS_Department"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -381,6 +448,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -412,7 +487,11 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "CarePlan",
+              "ServiceRequest"
+            ]
           }
         ]
       },
@@ -428,7 +507,11 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Observation",
+              "Procedure"
+            ]
           }
         ]
       },
@@ -444,7 +527,10 @@
         },
         "type": [
           {
-            "code": "canonical"
+            "code": "canonical",
+            "targetTypes": [
+              "Questionnaire"
+            ]
           }
         ]
       },
@@ -480,7 +566,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Patient"
+            ]
           }
         ]
       },
@@ -496,7 +585,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Encounter"
+            ]
           }
         ]
       },
@@ -528,7 +620,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Practitioner"
+            ]
           }
         ]
       },
@@ -544,7 +639,13 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Patient",
+              "Practitioner",
+              "PractitionerRole",
+              "RelatedPerson"
+            ]
           }
         ]
       },
@@ -561,6 +662,20 @@
         "type": [
           {
             "code": "BackboneElement"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "qrs-1",
+            "severity": "error",
+            "human": "Nested item can't be beneath both item and answer",
+            "expression": "(answer.exists() and item.exists()).not()"
+          },
+          {
+            "key": "jsr-1",
+            "severity": "error",
+            "human": "LinkID should consist of half-width English numbers, letters, and several symbolic-characters, or either of them",
+            "expression": "linkId.matches('^[A-Za-z0-9-.!#%/:;?@_~]{1,255}$')"
           }
         ]
       },
@@ -594,6 +709,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -609,6 +732,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -706,6 +837,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -721,6 +860,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },

@@ -12,7 +12,21 @@
           "path": "Extension",
           "min": 0,
           "max": "*"
-        }
+        },
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          },
+          {
+            "key": "valid-value-institutionNumberExtension",
+            "severity": "error",
+            "human": "施設番号　valueIdentifier.value値は、２桁都道府県番号、１桁医療機関区分(1|2|3)、７桁保険医療機関番号の連結１０桁とする。",
+            "expression": "value.ofType(Identifier).value.matches('[0-4][0-9][1-3][0-9]{7}')"
+          }
+        ]
       },
       {
         "id": "Extension.id",
@@ -53,6 +67,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -128,6 +150,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -232,7 +262,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Organization"
+            ]
           }
         ]
       }

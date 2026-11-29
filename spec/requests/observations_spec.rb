@@ -137,7 +137,12 @@ RSpec.describe "Observations", type: :request do
       expect(total.call("value-quantity" => "lt7")).to eq(1)
       expect(total.call("value-quantity" => "7.0")).to eq(1)
       expect(total.call("value-quantity" => "ne7")).to eq(2)
-      expect(total.call("value-quantity" => "le6.2|http://unitsofmeasure.org|%")).to eq(1)
+      # 単位は一致を見る(system|code の両方、または ||code で code か unit)。換算はしない。
+      expect(total.call("value-quantity" => "le6.2|http://unitsofmeasure.org|g/dL")).to eq(1)
+      expect(total.call("value-quantity" => "le6.2||g/dL")).to eq(1)
+      expect(total.call("value-quantity" => "le6.2|http://unitsofmeasure.org|")).to eq(1)
+      expect(total.call("value-quantity" => "le6.2|http://unitsofmeasure.org|%")).to eq(0)
+      expect(total.call("value-quantity" => "le6.2||mg")).to eq(0)
       # カンマは OR、繰り返しは AND。
       expect(total.call("value-quantity" => "lt6.5,gt8")).to eq(2)
       get "/Observation?subject=Patient/#{subject_id}&value-quantity=ge6.5&value-quantity=le8"

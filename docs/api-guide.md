@@ -23,7 +23,7 @@ http://localhost:3000
 | 要素 | 扱い |
 |---|---|
 | `meta.versionId` / `meta.lastUpdated` | サーバーが採番。書き込み時のクライアント指定値は破棄 |
-| `meta.profile` | `Fhir::ResourceRegistry` から導出し、レンダリング時に付与。保存はしない（プロファイル URL の変更が過去バージョンにも即座に反映される） |
+| `meta.profile` | 既定のプロファイルは `Fhir::ResourceRegistry` から導出し、レンダリング時に付与。保存はしない（プロファイル URL の変更が過去バージョンにも即座に反映される）。例外は**派生プロファイルの宣言**で、書き込み時に `meta.profile` へ書かれた登録済みの派生プロファイル（下記「プロファイルの選択」）だけは保存され、既定の代わりに返ります。それ以外の URL は破棄 |
 | `meta.tag` | **クライアント所有。保存され、read / vread / 検索 / `_history` / Bundle / `$export` のいずれでもそのまま返ります** |
 | `meta.security` / `meta.source` | 破棄。アクセス制御に関わるラベルを書き込み側が設定できるべきではないため |
 
@@ -271,8 +271,9 @@ curl -s -X POST http://localhost:3000/admin/launch_contexts -H "X-FHIR-Admin-Tok
    JASPEHR の FHIRPath invariant（`jsp-1`〜`jsp-10` / `jsr-1` / 医療機関番号の書式）もここで実装しています。
 2. **プロファイル検証**（`app/lib/fhir/profile/`）: IG の StructureDefinition スナップショットを
    `vendor/<ig>/` に同梱し、それを解釈してカーディナリティ・未知要素・プリミティブ型書式・
-   `fixed[x]`/`pattern[x]`・スライシング（`identifier`/`extension` の system/url 判別子）・
-   vendor 内で解決できる required バインディングをチェックします。同梱している IG は 2 つです。
+   `fixed[x]`/`pattern[x]`・スライシング（`identifier`/`extension` の system/url 判別子、
+   `contained` のプロファイル判別子）・vendor 内で解決できる required バインディング・
+   参照先リソースの型（`targetProfile`）・FHIRPath invariant をチェックします。同梱している IG は 2 つです。
 
    | IG | 同梱先 | 対象リソース |
    |---|---|---|
@@ -283,11 +284,51 @@ curl -s -X POST http://localhost:3000/admin/launch_contexts -H "X-FHIR-Admin-Tok
    （`Composition` / `Group` / `Task` / `Provenance` / `Appointment` / `Schedule` / `Slot` / `Flag` /
    `CarePlan` / `Goal` / `CareTeam` は JP Core に該当プロファイルが無く基底 HL7 プロファイルのため対象外で、
    手書きバリデータのみが働きます）。
-   `ImagingStudy` は JP Core が Radiology / Endoscopy の 2 プロファイルに分けていますが、レジストリの
-   `profile:` は 1 リソース 1 プロファイルなので、汎用側の `JP_ImagingStudy_Radiology` を採用しています
-   （2 つは検証の厳密さは同一で、Endoscopy は参照先の型をより狭めるだけです）。
-   **非対象**: FHIRPath invariant、外部ターミノロジー（ICD-10 / LOINC 等のコード実在チェック）、
-   `targetProfile` に基づく参照先リソースの型検証。
+
+   - **参照先の型**: `Patient/123` のようなリテラル参照が指す型を、要素の `targetProfile` が許す型と
+     照合します。見るのは型だけで、参照先の実在は手書きバリデータの担当です。contained（`#id`）・
+     `urn:uuid:`・識別子だけの論理参照、他 IG のプロファイルを指していて型を解決できない要素は検査しません。
+   - **FHIRPath invariant**: 定義の `constraint.expression` を `Fhir::FhirPath`（FHIRPath のサブセット）で
+     評価します。評価できない式は**報告せずにスキップ**します
+     （`resolve()` を使う `ctm-1`、`htmlChecks()` を使う `txt-1` / `txt-2`、`contained` があるときの `dom-3`、
+     タイムゾーンの有無が混在する日時比較、単位の異なる数量の比較など。型情報なしで JSON を評価するため、
+     判断できないものは違反にしない方針です）。
+     `severity` が `warning` の invariant は警告として `$validate` にだけ現れ、書き込みは止めません。
+     全要素に付く `ele-1` と、ベストプラクティス扱いの invariant（`dom-6`: narrative 推奨）は同梱時に
+     外しています。JASPEHR の `jsp-*` / `jsr-*` / 医療機関番号は手書きバリデータが担当するので、
+     ここでは評価しません。
+   - **プロファイル判別子のスライス**: `QuestionnaireResponse.contained` の `encounter` / `practitioner`
+     スライスは、contained リソースの型で振り分けたうえで `JP_Encounter` / `JP_Practitioner` として
+     検証します（JASPEHR の定義はスライスの説明文でしかプロファイルを示していないため、対応を
+     `Fhir::Profile::ElementTree::SLICE_PROFILES` に持っています）。
+
+   **非対象**: 外部ターミノロジー（ICD-10 / LOINC 等のコード実在チェック）、`type` 判別子のスライス。
+
+### プロファイルの選択（派生プロファイル）
+
+JP Core が 1 つのリソース型を複数のプロファイルに分けている場合、レジストリは既定のプロファイルに加えて
+派生プロファイル（`profile_variants`）を持ちます。クライアントが書き込み時に `meta.profile` で派生
+プロファイルを宣言すると、その宣言が保存され、既定の代わりに `meta.profile` として返り、検証もその
+プロファイルに対して行われます。宣言しなければ従来どおり既定のプロファイルです。内容からプロファイルを
+推測することはしません。
+
+| リソース型 | 既定 | 宣言できる派生プロファイル |
+|---|---|---|
+| `Observation` | `JP_Observation_Common` | `LabResult` / `VitalSigns` / `BodyMeasurement` / `PhysicalExam` / `SocialHistory` / `Microbiology` / `Electrocardiogram` / `Endoscopy` / `Radiology_Findings` / `Radiology_Impression` / `DentalOral_*`（4 種） |
+| `DiagnosticReport` | `JP_DiagnosticReport_Common` | `LabResult` / `Radiology` / `Endoscopy` / `Microbiology` / `DentalOral` |
+| `ImagingStudy` | `JP_ImagingStudy_Radiology` | `JP_ImagingStudy_Endoscopy` |
+| `Condition` | `JP_Condition` | `JP_Condition_Diagnosis` |
+| `MedicationRequest` / `MedicationDispense` / `MedicationAdministration` / `MedicationStatement` | 内服・外用 | それぞれの `_Injection` |
+
+```bash
+curl -i -X POST http://localhost:3000/Observation -H 'Content-Type: application/fhir+json' \
+  -d '{ "resourceType": "Observation",
+        "meta": { "profile": ["http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_LabResult"] }, ... }'
+```
+
+`meta.tag` と同じく、更新（PUT）で `meta.profile` を送らなければ宣言は外れて既定に戻ります。宣言できる
+URL は `/metadata` の各リソースの `supportedProfile` に出ます。`$validate` は `?profile=` を指定しなければ、
+ボディの宣言（無ければ既定）に対して検証します。
 
 適用モードは `FHIR_PROFILE_VALIDATION` で切り替えます（既定 `warn`）。
 

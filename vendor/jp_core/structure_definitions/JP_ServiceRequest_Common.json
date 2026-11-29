@@ -12,7 +12,39 @@
           "path": "ServiceRequest",
           "min": 0,
           "max": "*"
-        }
+        },
+        "constraint": [
+          {
+            "key": "dom-2",
+            "severity": "error",
+            "human": "もしリソースが他のリソースに含まれている場合、そのリソースにはネストされたリソースを含めてはなりません (moshi risōsu ga hoka no risōsu ni fukumarete iru baai, sono risōsu ni wa nesuto sareta risōsu o fukumete wa narimasen).",
+            "expression": "contained.contained.empty()"
+          },
+          {
+            "key": "dom-3",
+            "severity": "error",
+            "human": "もしリソースが他のリソースに含まれている場合、それはリソースの他の場所から参照されるか、含まれるリソースに参照されるべきです。",
+            "expression": "contained.where((('#'+id in (%resource.descendants().reference | %resource.descendants().as(canonical) | %resource.descendants().as(uri) | %resource.descendants().as(url))) or descendants().where(reference = '#').exists() or descendants().where(as(canonical) = '#').exists() or descendants().where(as(canonical) = '#').exists()).not()).trace('unmatched', id).empty()"
+          },
+          {
+            "key": "dom-4",
+            "severity": "error",
+            "human": "もしリソースが別のリソースの中に含まれる場合、meta.versionIdまたはmeta.lastUpdatedを持つべきではありません。",
+            "expression": "contained.meta.versionId.empty() and contained.meta.lastUpdated.empty()"
+          },
+          {
+            "key": "dom-5",
+            "severity": "error",
+            "human": "もしリソースが他のリソースに含まれている場合、セキュリティラベルを持つべきではありません。",
+            "expression": "contained.meta.security.empty()"
+          },
+          {
+            "key": "prr-1",
+            "severity": "error",
+            "human": "コードが存在する場合に限り、注文詳細は存在するものとします。",
+            "expression": "orderDetail.empty() or code.exists()"
+          }
+        ]
       },
       {
         "id": "ServiceRequest.id",
@@ -86,6 +118,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "extensionまたはvalue[x]のいずれかが必要です。両方ではありません。",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -148,7 +188,10 @@
         },
         "type": [
           {
-            "code": "canonical"
+            "code": "canonical",
+            "targetTypes": [
+              "StructureDefinition"
+            ]
           }
         ]
       },
@@ -270,6 +313,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "extensionまたはvalue[x]のいずれかが必要です。両方ではありません。",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -285,6 +336,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "extensionまたはvalue[x]のいずれかが必要です。両方ではありません。",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -316,7 +375,11 @@
         },
         "type": [
           {
-            "code": "canonical"
+            "code": "canonical",
+            "targetTypes": [
+              "ActivityDefinition",
+              "PlanDefinition"
+            ]
           }
         ]
       },
@@ -348,7 +411,12 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "CarePlan",
+              "ServiceRequest",
+              "MedicationRequest"
+            ]
           }
         ]
       },
@@ -364,7 +432,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "ServiceRequest"
+            ]
           }
         ]
       },
@@ -554,7 +625,11 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Patient",
+              "Location"
+            ]
           }
         ]
       },
@@ -570,7 +645,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Encounter"
+            ]
           }
         ]
       },
@@ -647,7 +725,15 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Practitioner",
+              "PractitionerRole",
+              "Organization",
+              "Patient",
+              "RelatedPerson",
+              "Device"
+            ]
           }
         ]
       },
@@ -683,7 +769,16 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Practitioner",
+              "PractitionerRole",
+              "Organization",
+              "Patient",
+              "Device",
+              "RelatedPerson",
+              "CareTeam"
+            ]
           }
         ]
       },
@@ -719,7 +814,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Location"
+            ]
           }
         ]
       },
@@ -755,7 +853,13 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Condition",
+              "Observation",
+              "DiagnosticReport",
+              "DocumentReference"
+            ]
           }
         ]
       },
@@ -771,7 +875,11 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Coverage",
+              "ClaimResponse"
+            ]
           }
         ]
       },
@@ -803,7 +911,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Specimen"
+            ]
           }
         ]
       },
@@ -871,7 +982,10 @@
         },
         "type": [
           {
-            "code": "Reference"
+            "code": "Reference",
+            "targetTypes": [
+              "Provenance"
+            ]
           }
         ]
       }

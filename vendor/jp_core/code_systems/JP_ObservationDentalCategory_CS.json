@@ -1,0 +1,17 @@
+{
+  "url": "http://jpfhir.jp/fhir/core/CodeSystem/JP_ObservationDentalCategory_CS",
+  "concept": [
+    {
+      "code": "DO-1-01"
+    },
+    {
+      "code": "DO-1-02"
+    },
+    {
+      "code": "DO-1-03"
+    },
+    {
+      "code": "DO-1-04"
+    }
+  ]
+}

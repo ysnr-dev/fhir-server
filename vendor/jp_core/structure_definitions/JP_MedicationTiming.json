@@ -54,6 +54,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -69,6 +77,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -101,6 +117,62 @@
         "type": [
           {
             "code": "Element"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "tim-1",
+            "severity": "error",
+            "human": "期間がある場合は、期間単位が必要です / if there's a duration, there needs to be duration units",
+            "expression": "duration.empty() or durationUnit.exists()"
+          },
+          {
+            "key": "tim-2",
+            "severity": "error",
+            "human": "期間がある場合、期間単位が必要です / if there's a period, there needs to be period units",
+            "expression": "period.empty() or periodUnit.exists()"
+          },
+          {
+            "key": "tim-4",
+            "severity": "error",
+            "human": "期間は非陰性価値です / duration SHALL be a non-negative value",
+            "expression": "duration.exists() implies duration >= 0"
+          },
+          {
+            "key": "tim-5",
+            "severity": "error",
+            "human": "期間は非陰性の価値です / period SHALL be a non-negative value",
+            "expression": "period.exists() implies period >= 0"
+          },
+          {
+            "key": "tim-6",
+            "severity": "error",
+            "human": "期間がある場合、期間がなければなりません / If there's a periodMax, there must be a period",
+            "expression": "periodMax.empty() or period.exists()"
+          },
+          {
+            "key": "tim-7",
+            "severity": "error",
+            "human": "Hurtermaxがある場合、期間がなければなりません / If there's a durationMax, there must be a duration",
+            "expression": "durationMax.empty() or duration.exists()"
+          },
+          {
+            "key": "tim-8",
+            "severity": "error",
+            "human": "countmaxがある場合、カウントが必要です / If there's a countMax, there must be a count",
+            "expression": "countMax.empty() or count.exists()"
+          },
+          {
+            "key": "tim-9",
+            "severity": "error",
+            "human": "オフセットがある場合、c、cm、cd、cvではなく（c、cvではない）存在する必要があります。 / If there's an offset, there must be a when (and not C, CM, CD, CV)",
+            "expression": "offset.empty() or (when.exists() and ((when in ('C' | 'CM' | 'CD' | 'CV')).not()))"
+          },
+          {
+            "key": "tim-10",
+            "severity": "error",
+            "human": "時間がある場合、いつ、またはその逆もありません / If there's a timeOfDay, there cannot be a when, or vice versa",
+            "expression": "timeOfDay.empty() or when.empty()"
           }
         ]
       },
@@ -143,6 +215,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },

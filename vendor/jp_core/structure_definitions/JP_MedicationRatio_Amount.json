@@ -12,7 +12,15 @@
           "path": "Ratio",
           "min": 0,
           "max": "*"
-        }
+        },
+        "constraint": [
+          {
+            "key": "rat-1",
+            "severity": "error",
+            "human": "分子と分母の両方が存在するか、両方が存在します。両方が欠席している場合、いくつかの拡張が存在するものとします / Numerator and denominator SHALL both be present, or both are absent. If both are absent, there SHALL be some extension present",
+            "expression": "(numerator.empty() xor denominator.exists()) and (numerator.exists() or extension.exists())"
+          }
+        ]
       },
       {
         "id": "Ratio.id",
@@ -53,6 +61,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "両方ではなく、拡張または値[x]が必要です / Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },

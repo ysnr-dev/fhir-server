@@ -57,5 +57,17 @@ RSpec.describe Fhir::Meta do
 
       expect(resource["meta"]).to be_nil
     end
+
+    it "renders a claimed profile variant instead of the default, and ignores anything else" do
+      lab = "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_LabResult"
+      common = "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Observation_Common"
+      claim = ->(profiles) { { "resourceType" => "Observation", "id" => "o1", "meta" => { "profile" => profiles } } }
+
+      rendered = ->(profiles) { described_class.apply(claim.call(profiles), version_id: 1, last_updated: Time.current)["meta"]["profile"] }
+
+      expect(rendered.call([lab])).to eq([lab])
+      expect(rendered.call(["#{lab}|1.2.0", "http://example.org/StructureDefinition/unknown"])).to eq([lab])
+      expect(rendered.call(["http://example.org/StructureDefinition/unknown"])).to eq([common])
+    end
   end
 end

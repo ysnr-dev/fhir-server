@@ -1,0 +1,23 @@
+{
+  "url": "http://jpfhir.jp/fhir/core/CodeSystem/JP_DentalSurfaceBodyStructure_CS",
+  "concept": [
+    {
+      "code": "TP-13"
+    },
+    {
+      "code": "TP-14"
+    },
+    {
+      "code": "TP-15"
+    },
+    {
+      "code": "TP-16"
+    },
+    {
+      "code": "TP-17"
+    },
+    {
+      "code": "TP-18"
+    }
+  ]
+}

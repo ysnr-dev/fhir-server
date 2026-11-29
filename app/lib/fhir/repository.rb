@@ -198,6 +198,11 @@ module Fhir
       meta = resource["meta"]
       kept = meta.is_a?(Hash) ? meta.slice(*CLIENT_OWNED_META_KEYS).reject { |_k, v| v.blank? } : {}
       kept["tag"] = reject_subsetted(kept["tag"]) if kept.key?("tag")
+      # meta.profile is kept only as a claim to one of the type's registered
+      # profile variants; the default profile is never stored (Fhir::Meta
+      # derives it), and an unknown URL is not a claim this server can honor.
+      claimed = ResourceRegistry.claimed_profiles(resource.merge("resourceType" => resource_type))
+      kept["profile"] = claimed if claimed.any?
       kept.reject! { |_k, v| v.blank? }
 
       if kept.empty?

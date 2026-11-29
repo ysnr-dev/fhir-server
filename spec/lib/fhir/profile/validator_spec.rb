@@ -262,6 +262,128 @@ RSpec.describe Fhir::Profile::Validator do
     end
   end
 
+  describe "reference targets (targetProfile reduced to resource types)" do
+    before do
+      stub_definition([
+        element("Foo", min: 0, max: "*"),
+        element("Foo.subject", min: 0, max: "1", base: { "max" => "1" },
+                               type: [{ "code" => "Reference", "targetTypes" => %w[Patient Group] }]),
+        element("Foo.anything", min: 0, max: "1", base: { "max" => "1" }, type: [{ "code" => "Reference" }])
+      ])
+    end
+
+    it "accepts relative, versioned and absolute references to an allowed type" do
+      %w[Patient/1 Group/g1 Patient/1/_history/2 https://example.org/fhir/Patient/abc].each do |reference|
+        expect(call({ "resourceType" => "Foo", "subject" => { "reference" => reference } }).valid?).to be(true), reference
+      end
+    end
+
+    it "flags a literal reference to a type the element does not allow" do
+      result = call({ "resourceType" => "Foo", "subject" => { "reference" => "Practitioner/1" } })
+
+      expect(result.errors.map { |e| e[:expression] }).to eq([["Foo.subject.reference"]])
+      expect(result.errors.first[:diagnostics]).to include("Practitioner", "Patient, Group")
+    end
+
+    it "does not judge references that carry no type, or elements without a resolved target list" do
+      [
+        { "subject" => { "reference" => "#contained" } },
+        { "subject" => { "reference" => "urn:uuid:6f1c2e0a-0000-4000-8000-000000000000" } },
+        { "subject" => { "identifier" => { "value" => "x" } } },
+        { "anything" => { "reference" => "Practitioner/1" } }
+      ].each do |fields|
+        expect(call({ "resourceType" => "Foo" }.merge(fields)).valid?).to be(true), fields.inspect
+      end
+    end
+  end
+
+  describe "FHIRPath invariants" do
+    before do
+      stub_definition([
+        element("Foo", min: 0, max: "*", constraint: [
+          { "key" => "foo-1", "severity" => "error", "human" => "a or b", "expression" => "a.exists() or b.exists()" },
+          { "key" => "foo-2", "severity" => "warning", "human" => "should have c", "expression" => "c.exists()" },
+          { "key" => "foo-3", "severity" => "error", "human" => "cannot evaluate", "expression" => "a.resolve().exists()" },
+          { "key" => "jsp-99", "severity" => "error", "human" => "hand validated", "expression" => "false" }
+        ]),
+        element("Foo.a", min: 0, max: "1", base: { "max" => "1" }, type: [{ "code" => "string" }]),
+        element("Foo.b", min: 0, max: "1", base: { "max" => "1" }, type: [{ "code" => "string" }]),
+        element("Foo.c", min: 0, max: "1", base: { "max" => "1" }, type: [{ "code" => "string" }]),
+        element("Foo.part", min: 0, max: "*", base: { "max" => "*" }, type: [{ "code" => "BackboneElement" }], constraint: [
+          { "key" => "foo-4", "severity" => "error", "human" => "low <= high", "expression" => "low <= high" }
+        ]),
+        element("Foo.part.low", min: 0, max: "1", base: { "max" => "1" }, type: [{ "code" => "integer" }]),
+        element("Foo.part.high", min: 0, max: "1", base: { "max" => "1" }, type: [{ "code" => "integer" }])
+      ])
+    end
+
+    it "reports a violated error invariant with its key and expression" do
+      result = call({ "resourceType" => "Foo", "c" => "x" })
+
+      expect(result.errors.size).to eq(1)
+      expect(result.errors.first).to include(code: "invariant", expression: ["Foo"])
+      expect(result.errors.first[:diagnostics]).to include("foo-1", "a.exists() or b.exists()")
+    end
+
+    it "grades a warning invariant as a warning, not an error" do
+      result = call({ "resourceType" => "Foo", "a" => "x" })
+
+      expect(result.valid?).to be(true)
+      expect(result.warnings.map { |w| w[:diagnostics] }).to contain_exactly(a_string_including("foo-2"))
+    end
+
+    it "skips expressions it cannot evaluate and invariants the hand validators own" do
+      result = call({ "resourceType" => "Foo", "a" => "x", "c" => "y" })
+
+      expect(result.issues).to be_empty
+    end
+
+    it "evaluates an element's invariant against each occurrence" do
+      result = call({ "resourceType" => "Foo", "a" => "x", "c" => "y",
+                      "part" => [{ "low" => 1, "high" => 2 }, { "low" => 5, "high" => 2 }] })
+
+      expect(result.errors.map { |e| e[:expression] }).to eq([["Foo.part[1]"]])
+    end
+  end
+
+  describe "slicing by a profile discriminator" do
+    let(:bar_url) { "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Bar" }
+
+    before do
+      stub_definition([
+        element("Foo", min: 0, max: "*"),
+        element("Foo.contained", min: 0, max: "*", base: { "max" => "*" }, type: [{ "code" => "Resource" }],
+                                 slicing: { "discriminator" => [{ "type" => "profile", "path" => "$this" }], "rules" => "open" }),
+        element("Foo.contained:bar", min: 0, max: "1", base: { "max" => "*" },
+                                     type: [{ "code" => "Resource", "profile" => [bar_url] }])
+      ])
+      stub_definition([
+        element("Bar", min: 0, max: "*"),
+        element("Bar.id", min: 0, max: "1", base: { "max" => "1" }, type: [{ "code" => "id" }]),
+        element("Bar.status", min: 1, max: "1", base: { "max" => "1" }, type: [{ "code" => "code" }])
+      ], url: bar_url, type: "Bar")
+    end
+
+    it "buckets a contained resource by its type and reports what its profile finds wrong" do
+      result = call({ "resourceType" => "Foo", "contained" => [{ "resourceType" => "Bar", "id" => "b" }] })
+
+      expect(result.errors.map { |e| e[:expression] }).to eq([["Foo.contained[0].status"]])
+    end
+
+    it "enforces the slice's cardinality" do
+      bar = { "resourceType" => "Bar", "status" => "ok" }
+      result = call({ "resourceType" => "Foo", "contained" => [bar, bar.merge("id" => "b2")] })
+
+      expect(result.errors.map { |e| e[:diagnostics] }).to contain_exactly(a_string_including("contained:bar allows at most 1"))
+    end
+
+    it "leaves resources of another type outside the slice (open slicing)" do
+      result = call({ "resourceType" => "Foo", "contained" => [{ "resourceType" => "Baz" }] })
+
+      expect(result.valid?).to be(true)
+    end
+  end
+
   describe "against the real vendored JP Core package" do
     let(:patient_profile) { "http://jpfhir.jp/fhir/core/StructureDefinition/JP_Patient" }
     let(:medication_request_profile) { "http://jpfhir.jp/fhir/core/StructureDefinition/JP_MedicationRequest" }

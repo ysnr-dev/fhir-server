@@ -41,9 +41,11 @@ RSpec.describe "Fhir::ExtractionDefinitions integrity" do
       end
 
       it "uses only known token kinds and non-blank paths" do
-        token_extraction.each do |param, spec|
-          expect(TOKEN_KINDS).to include(spec[:kind]), "#{param}: bad kind #{spec[:kind].inspect}"
-          expect(spec[:path]).to be_present, "#{param}: missing path"
+        token_extraction.each do |param, specs|
+          Array.wrap(specs).each do |spec|
+            expect(TOKEN_KINDS).to include(spec[:kind]), "#{param}: bad kind #{spec[:kind].inspect}"
+            expect(spec[:path]).to be_present, "#{param}: missing path"
+          end
         end
       end
     end

@@ -12,7 +12,51 @@
           "path": "Questionnaire",
           "min": 0,
           "max": "*"
-        }
+        },
+        "constraint": [
+          {
+            "key": "dom-2",
+            "severity": "error",
+            "human": "If the resource is contained in another resource, it SHALL NOT contain nested Resources",
+            "expression": "contained.contained.empty()"
+          },
+          {
+            "key": "dom-3",
+            "severity": "error",
+            "human": "If the resource is contained in another resource, it SHALL be referred to from elsewhere in the resource or SHALL refer to the containing resource",
+            "expression": "contained.where((('#'+id in (%resource.descendants().reference | %resource.descendants().as(canonical) | %resource.descendants().as(uri) | %resource.descendants().as(url))) or descendants().where(reference = '#').exists() or descendants().where(as(canonical) = '#').exists() or descendants().where(as(canonical) = '#').exists()).not()).trace('unmatched', id).empty()"
+          },
+          {
+            "key": "dom-4",
+            "severity": "error",
+            "human": "If a resource is contained in another resource, it SHALL NOT have a meta.versionId or a meta.lastUpdated",
+            "expression": "contained.meta.versionId.empty() and contained.meta.lastUpdated.empty()"
+          },
+          {
+            "key": "dom-5",
+            "severity": "error",
+            "human": "If a resource is contained in another resource, it SHALL NOT have a security label",
+            "expression": "contained.meta.security.empty()"
+          },
+          {
+            "key": "que-0",
+            "severity": "warning",
+            "human": "Name should be usable as an identifier for the module by machine processing applications such as code generation",
+            "expression": "name.matches('[A-Z]([A-Za-z0-9_]){0,254}')"
+          },
+          {
+            "key": "que-2",
+            "severity": "error",
+            "human": "The link ids for groups and questions must be unique within the questionnaire",
+            "expression": "descendants().linkId.isDistinct()"
+          },
+          {
+            "key": "jsp-5",
+            "severity": "error",
+            "human": "Name should consist of half-width English numbers, letters, and several symbolic-characters, or either of them",
+            "expression": "name.matches('^[A-Za-z0-9-.!#%/:;?@_~]{1,255}$') and name.length() <= 15"
+          }
+        ]
       },
       {
         "id": "Questionnaire.id",
@@ -86,6 +130,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -148,7 +200,10 @@
         },
         "type": [
           {
-            "code": "canonical"
+            "code": "canonical",
+            "targetTypes": [
+              "StructureDefinition"
+            ]
           }
         ]
       },
@@ -232,6 +287,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -251,6 +314,14 @@
             "profile": [
               "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-endpoint"
             ]
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -272,6 +343,14 @@
               "http://jaspehr.jp/fhir/StructureDefinition/JSP_QResponse_Pseudonymization"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -291,6 +370,14 @@
             "profile": [
               "http://jaspehr.jp/fhir/StructureDefinition/JSP_QResponse_Submission"
             ]
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -470,6 +557,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -490,6 +585,14 @@
               "http://hl7.org/fhir/StructureDefinition/designNote"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -509,6 +612,20 @@
             "profile": [
               "http://hl7.org/fhir/StructureDefinition/variable"
             ]
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          },
+          {
+            "key": "var-1",
+            "severity": "error",
+            "human": "Variable expressions must have a name",
+            "expression": "value.name.exists()"
           }
         ]
       },
@@ -551,6 +668,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -626,6 +751,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -731,6 +864,20 @@
               "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-launchContext"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          },
+          {
+            "key": "sdcext-1",
+            "severity": "error",
+            "human": "Types must be from the specified value set of resource types based on name: patient: Patient; user: Patient, Practitioner, PractitionerRole, RelatedPerson (could be a subset of these); encounter: Encounter; location: Location; study: ResearchStudy",
+            "expression": "(extension('name').value.where(code='patient' and system='http://hl7.org/fhir/uv/sdc/CodeSystem/launchContext').exists() implies extension('type').value = 'Patient') and (extension('name').value.where(code='user' and system='http://hl7.org/fhir/uv/sdc/CodeSystem/launchContext').exists() implies (extension('type').value='Patient' or extension('type').value='Practitioner' or extension('type').value='PractitionerRole' or extension('type').value='RelatedPerson')) and (extension('name').value.where(code='encounter' and system='http://hl7.org/fhir/uv/sdc/CodeSystem/launchContext').exists() implies extension('type').value = 'Encounter') and (extension('name').value.where(code='location' and system='http://hl7.org/fhir/uv/sdc/CodeSystem/launchContext').exists() implies extension('type').value = 'Location') and (extension('name').value.where(code='study' and system='http://hl7.org/fhir/uv/sdc/CodeSystem/launchContext').exists() implies extension('type').value = 'ResearchStudy')"
+          }
         ]
       },
       {
@@ -746,6 +893,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -841,7 +996,10 @@
         },
         "type": [
           {
-            "code": "canonical"
+            "code": "canonical",
+            "targetTypes": [
+              "Questionnaire"
+            ]
           }
         ]
       },
@@ -1115,6 +1273,128 @@
           {
             "code": "BackboneElement"
           }
+        ],
+        "constraint": [
+          {
+            "key": "que-1",
+            "severity": "error",
+            "human": "Group items must have nested items, display items cannot have nested items",
+            "expression": "(type='group' implies item.empty().not()) and (type.trace('type')='display' implies item.trace('item').empty())"
+          },
+          {
+            "key": "que-3",
+            "severity": "error",
+            "human": "Display items cannot have a \"code\" asserted",
+            "expression": "type!='display' or code.empty()"
+          },
+          {
+            "key": "que-4",
+            "severity": "error",
+            "human": "A question cannot have both answerOption and answerValueSet",
+            "expression": "answerOption.empty() or answerValueSet.empty()"
+          },
+          {
+            "key": "que-5",
+            "severity": "error",
+            "human": "Only 'choice' and 'open-choice' items can have answerValueSet",
+            "expression": "(type ='choice' or type = 'open-choice' or type = 'decimal' or type = 'integer' or type = 'date' or type = 'dateTime' or type = 'time' or type = 'string' or type = 'quantity') or (answerValueSet.empty() and answerOption.empty())"
+          },
+          {
+            "key": "que-6",
+            "severity": "error",
+            "human": "Required and repeat aren't permitted for display items",
+            "expression": "type!='display' or (required.empty() and repeats.empty())"
+          },
+          {
+            "key": "que-8",
+            "severity": "error",
+            "human": "Initial values can't be specified for groups or display items",
+            "expression": "(type!='group' and type!='display') or initial.empty()"
+          },
+          {
+            "key": "que-9",
+            "severity": "error",
+            "human": "Read-only can't be specified for \"display\" items",
+            "expression": "type!='display' or readOnly.empty()"
+          },
+          {
+            "key": "que-10",
+            "severity": "error",
+            "human": "Maximum length can only be declared for simple question types",
+            "expression": "(type in ('boolean' | 'decimal' | 'integer' | 'string' | 'text' | 'url' | 'open-choice')) or maxLength.empty()"
+          },
+          {
+            "key": "que-11",
+            "severity": "error",
+            "human": "If one or more answerOption is present, initial[x] must be missing",
+            "expression": "answerOption.empty() or initial.empty()"
+          },
+          {
+            "key": "que-12",
+            "severity": "error",
+            "human": "If there are more than one enableWhen, enableBehavior must be specified",
+            "expression": "enableWhen.count() > 2 implies enableBehavior.exists()"
+          },
+          {
+            "key": "que-13",
+            "severity": "error",
+            "human": "Can only have multiple initial values for repeating items",
+            "expression": "repeats=true or initial.count() <= 1"
+          },
+          {
+            "key": "jsp-1",
+            "severity": "error",
+            "human": "Only 'group' items can have enableWhen",
+            "expression": "type ='group' or enableWhen.empty()"
+          },
+          {
+            "key": "jsp-2",
+            "severity": "error",
+            "human": "The link ids for enableWhen question must be the same to parent item's link id",
+            "expression": "linkId = item.enableWhen.question.distinct() or item.enableWhen.empty()"
+          },
+          {
+            "key": "jsp-3",
+            "severity": "error",
+            "human": "Only 'group' items can have repeats",
+            "expression": "type ='group' or repeats.empty()"
+          },
+          {
+            "key": "jsp-4",
+            "severity": "error",
+            "human": "LinkID should consist of half-width English numbers, letters, and several symbolic-characters, or either of them",
+            "expression": "linkId.matches('^[A-Za-z0-9-.!#%/:;?@_~]{1,255}$')"
+          },
+          {
+            "key": "jsp-6",
+            "severity": "error",
+            "human": "If item.type = 'choice' then item.extension:itemControl should be required",
+            "expression": "item.where(type = choice).all(extension.where(url='http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl').exists())"
+          },
+          {
+            "key": "jsp-7",
+            "severity": "error",
+            "human": "A question cannot have both initialExpression and calculatedExpression",
+            "expression": "initialExpression.empty() or calculatedExpression.empty()"
+          },
+          {
+            "key": "jsp-8",
+            "severity": "error",
+            "human": "Items cannot have both enableWhen and repeats",
+            "expression": "enableWhen.empty() or repeats.empty()"
+          },
+          {
+            "key": "jsp-9",
+            "severity": "error",
+            "human": "Choice items can only have items with enableWhen",
+            "expression": "type = 'choice' and item.enableWhen.exists() or item.enableWhen.empty()"
+          },
+          {
+            "key": "jsp-10",
+            "severity": "error",
+            "human": "Repeating items must have itemMaxOccurs",
+            "expression": "item.where(repeats = true).all(extension.where(url='http://hl7.org/fhir/StructureDefinition/questionnaire-maxOccurs').exists())"
+          }
         ]
       },
       {
@@ -1156,6 +1436,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -1175,6 +1463,14 @@
             "profile": [
               "http://hl7.org/fhir/StructureDefinition/designNote"
             ]
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1196,6 +1492,14 @@
               "http://hl7.org/fhir/StructureDefinition/questionnaire-hidden"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -1215,6 +1519,14 @@
             "profile": [
               "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl"
             ]
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1257,6 +1569,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1346,6 +1666,14 @@
               "http://hl7.org/fhir/StructureDefinition/questionnaire-choiceOrientation"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -1366,6 +1694,14 @@
               "http://hl7.org/fhir/StructureDefinition/questionnaire-maxOccurs"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -1385,6 +1721,14 @@
             "profile": [
               "http://hl7.org/fhir/StructureDefinition/regex"
             ]
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1427,6 +1771,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1509,6 +1861,14 @@
               "http://hl7.org/fhir/StructureDefinition/minValue"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -1550,6 +1910,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1607,6 +1975,14 @@
               "http://hl7.org/fhir/StructureDefinition/maxValue"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -1648,6 +2024,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1705,6 +2089,14 @@
               "http://hl7.org/fhir/StructureDefinition/maxDecimalPlaces"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -1724,6 +2116,14 @@
             "profile": [
               "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-initialExpression"
             ]
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1766,6 +2166,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1868,6 +2276,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -1974,6 +2390,14 @@
               "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-calculatedExpression"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -2015,6 +2439,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -2117,6 +2549,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -2223,6 +2663,14 @@
               "http://hl7.org/fhir/StructureDefinition/questionnaire-unit"
             ]
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -2242,6 +2690,14 @@
             "profile": [
               "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-itemExtractionContext"
             ]
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -2284,6 +2740,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -2391,6 +2855,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -2491,6 +2963,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -2612,6 +3092,14 @@
           {
             "code": "BackboneElement"
           }
+        ],
+        "constraint": [
+          {
+            "key": "que-7",
+            "severity": "error",
+            "human": "If the operator is 'exists', the value must be a boolean",
+            "expression": "operator = 'exists' implies (answer is Boolean)"
+          }
         ]
       },
       {
@@ -2644,6 +3132,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -2659,6 +3155,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -2815,7 +3319,10 @@
         },
         "type": [
           {
-            "code": "canonical"
+            "code": "canonical",
+            "targetTypes": [
+              "ValueSet"
+            ]
           }
         ]
       },
@@ -2865,6 +3372,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -2880,6 +3395,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },
@@ -2965,6 +3488,14 @@
           {
             "code": "Extension"
           }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
+          }
         ]
       },
       {
@@ -2980,6 +3511,14 @@
         "type": [
           {
             "code": "Extension"
+          }
+        ],
+        "constraint": [
+          {
+            "key": "ext-1",
+            "severity": "error",
+            "human": "Must have either extensions or value[x], not both",
+            "expression": "extension.exists() != value.exists()"
           }
         ]
       },

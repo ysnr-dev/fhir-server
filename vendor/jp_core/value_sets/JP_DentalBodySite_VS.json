@@ -1,0 +1,10 @@
+{
+  "url": "http://jpfhir.jp/fhir/core/ValueSet/JP_DentalBodySite_VS",
+  "compose": {
+    "include": [
+      {
+        "system": "http://jpfhir.jp/fhir/core/CodeSystem/JP_DentalBodySite_CS"
+      }
+    ]
+  }
+}

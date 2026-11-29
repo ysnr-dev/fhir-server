@@ -251,12 +251,12 @@ module Fhir
       validation = entry[:validator].call(payload)
       issues = validation.issues.dup
 
-      profile_url, unsupported_profile = resolve_validate_profile(profile)
+      profile_urls, unsupported_profile = resolve_validate_profiles(profile, payload)
       if unsupported_profile
         issues << { severity: "error", code: "not-supported",
                      diagnostics: "Profile '#{profile}' is not supported by this server", expression: [] }
-      elsif profile_url
-        issues.concat(Fhir::Profile::Validator.call(payload, profile_url: profile_url).issues)
+      else
+        issues.concat(profile_urls.flat_map { |url| Fhir::Profile::Validator.call(payload, profile_url: url).issues }.uniq)
       end
 
       if issues.empty?
@@ -372,9 +372,16 @@ module Fhir
     # profiles and keep relying on their hand validator alone).
     def profile_issues(payload)
       return [] if Fhir::Profile.off?
-      return [] unless Fhir::Profile::DefinitionStore.known_profile?(entry[:profile])
 
-      Fhir::Profile::Validator.call(payload, profile_url: entry[:profile]).errors
+      vendored_profiles_for(payload).flat_map { |url| Fhir::Profile::Validator.call(payload, profile_url: url).errors }.uniq
+    end
+
+    # The profiles this payload is held to -- the variants it claims in
+    # meta.profile, else the type's default (Fhir::ResourceRegistry.profiles_for)
+    # -- narrowed to the ones an IG actually vendored.
+    def vendored_profiles_for(payload)
+      Fhir::ResourceRegistry.profiles_for(payload.merge("resourceType" => resource_type))
+                            .select { |url| Fhir::Profile::DefinitionStore.known_profile?(url) }
     end
 
     def log_profile_warnings(profile_errors)
@@ -390,20 +397,13 @@ module Fhir
     # definition (registry profiles and their transitive datatype/extension
     # closure -- see DefinitionStore); unresolvable is reported as
     # unsupported rather than silently ignored. No `profile` param: falls
-    # back to the registry's own profile, only when it too is vendored.
-    def resolve_validate_profile(profile)
-      return [nil, false] if Fhir::Profile.off?
+    # back to the profiles a write of this payload would be held to
+    # (#vendored_profiles_for). Returns [profile_urls, unsupported?].
+    def resolve_validate_profiles(profile, payload)
+      return [[], false] if Fhir::Profile.off?
+      return [vendored_profiles_for(payload), false] if profile.blank?
 
-      if profile.present?
-        return [profile, false] if Fhir::Profile::DefinitionStore.known_profile?(profile)
-
-        return [nil, true]
-      end
-
-      registry_profile = entry[:profile]
-      return [registry_profile, false] if Fhir::Profile::DefinitionStore.known_profile?(registry_profile)
-
-      [nil, false]
+      Fhir::Profile::DefinitionStore.known_profile?(profile) ? [[profile], false] : [[], true]
     end
 
     # Everything a lenient search would silently drop, phrased for the client.

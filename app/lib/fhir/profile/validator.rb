@@ -10,16 +10,33 @@ module Fhir
     # Checks performed: cardinality (min/max), array-vs-singleton shape,
     # unknown elements, primitive format, fixed[x]/pattern[x], required
     # bindings resolvable from vendored ValueSets/CodeSystems, slicing with
-    # `value` discriminators on system/url, and one level of recursion into
-    # vendored datatype/extension profiles referenced via
-    # `type[].profile`. FHIRPath invariants and Reference target resolution
-    # are out of scope (existing hand validators cover reference existence).
+    # `value` discriminators on system/url and `profile` discriminators on the
+    # item itself, one level of recursion into vendored datatype/extension
+    # profiles referenced via `type[].profile`, the resource TYPE a literal
+    # reference points at (targetProfile), and FHIRPath invariants
+    # (Fhir::FhirPath -- an expression it cannot evaluate is skipped, never
+    # reported). Whether a referenced resource EXISTS stays with the hand
+    # validators.
     #
-    # Every issue is emitted as an error (ValidationResult#errors) -- Fhir::Profile.mode
-    # decides at the call site (Fhir::Operation) whether that blocks a write
-    # or only surfaces via $validate / logs.
+    # Issues are errors (ValidationResult#errors), except invariants the
+    # definition itself grades as warnings -- Fhir::Profile.mode decides at the
+    # call site (Fhir::Operation) whether errors block a write or only surface
+    # via $validate / logs.
     class Validator
       include IssueCollector
+
+      # Invariants the hand validators implement themselves (QuestionnaireValidator
+      # / QuestionnaireResponseValidator), following what the JASPEHR IG means
+      # rather than its FHIRPath text -- some of those expressions do not say
+      # what their description says (jsp-6 compares `type` to an unquoted
+      # `choice`). Evaluating them here as well would report the same rule
+      # twice, or disagree with it.
+      HAND_VALIDATED_INVARIANTS = /\A(jsp-\d+|jsr-\d+|valid-value-institutionNumberExtension)\z/.freeze
+
+      # A literal reference: relative ("Patient/1", optionally versioned) or
+      # absolute (".../Patient/1"). Contained ("#x"), urn:uuid and
+      # identifier-only references carry no type to check.
+      REFERENCE_TYPE_PATTERN = %r{(?:\A|/)([A-Z][A-Za-z]+)/[A-Za-z0-9\-.]{1,64}(?:/_history/[A-Za-z0-9\-.]{1,64})?\z}.freeze
 
       def self.call(payload, profile_url:)
         new(payload, profile_url).call
@@ -29,6 +46,10 @@ module Fhir
         @payload = payload
         @profile_url = profile_url
         @visited_profiles = Set.new
+        @reported_invariants = Set.new
+        # %resource for invariants: the resource the current element belongs
+        # to, which is a contained resource while one is being walked.
+        @current_resource = payload
       end
 
       def call
@@ -48,6 +69,8 @@ module Fhir
 
         check_fixed_pattern(node, value, expression)
         check_binding(node, value, type_code, expression) if type_code
+        check_reference_target(node, value, expression) if type_code == "Reference"
+        check_invariants(node, value, expression)
 
         if type_code && Primitives.known?(type_code)
           result = Primitives.valid?(type_code, value)
@@ -203,6 +226,7 @@ module Fhir
           if matched
             slice_counts[matched] += 1
             validate_value(matched, item, expr)
+            validate_slice_profile(matched, item, expr)
           else
             if child.slicing["rules"] == "closed"
               add_error(
@@ -227,7 +251,34 @@ module Fhir
         # array) -- per FHIR slicing rules that's satisfied if ANY value the path
         # resolves to (fanning out over every array encountered along the way)
         # equals the expected value, not just the first one found.
-        slice.discriminator.all? { |d| dig_values(item, d[:path]).include?(d[:value]) }
+        slice.discriminator.all? do |d|
+          d[:profile] ? instance_of_profile?(item, d[:profile]) : dig_values(item, d[:path]).include?(d[:value])
+        end
+      end
+
+      # A `profile` discriminator asks whether the item conforms to the slice's
+      # profile. For a resource (a contained one) the bucket is decided by its
+      # type alone and conformance is then REPORTED against that profile
+      # (#validate_slice_profile): a malformed contained Encounter is still the
+      # encounter slice, and "does not match any slice" would hide what is
+      # actually wrong with it. A datatype has no type marker, so there it has
+      # to be full conformance.
+      def instance_of_profile?(item, profile_url)
+        definition = DefinitionStore.structure_definition(profile_url)
+        return false unless definition
+        return item["resourceType"] == definition["type"] if item.key?("resourceType")
+
+        Validator.call(item, profile_url: profile_url).valid?
+      end
+
+      # Only for a profile the slice's own type does not name (the
+      # ElementTree::SLICE_PROFILES case): one it does name was already walked
+      # by #recurse_into_profile as part of validating the item.
+      def validate_slice_profile(slice, item, expression)
+        own = slice.types.flat_map { |type| Array(type["profile"]) }.map { |url| url.split("|").first }
+        slice.discriminator.each do |d|
+          validate_against_profile(d[:profile], item, expression) if d[:profile] && !own.include?(d[:profile])
+        end
       end
 
       def dig_values(value, path)
@@ -345,7 +396,10 @@ module Fhir
       def recurse_into_profile(node, value, expression)
         return unless node.types.size == 1
 
-        profile_url = node.types.first["profile"]&.first&.split("|")&.first
+        validate_against_profile(node.types.first["profile"]&.first&.split("|")&.first, value, expression)
+      end
+
+      def validate_against_profile(profile_url, value, expression)
         return if profile_url.blank?
         return if @visited_profiles.include?(profile_url)
 
@@ -356,8 +410,60 @@ module Fhir
         return unless tree
 
         @visited_profiles << profile_url
-        validate_value(tree, value, expression)
+        within_resource(value) { validate_value(tree, value, expression) }
         @visited_profiles.delete(profile_url)
+      end
+
+      def within_resource(value)
+        previous = @current_resource
+        @current_resource = value if value.is_a?(Hash) && value.key?("resourceType")
+        yield
+      ensure
+        @current_resource = previous
+      end
+
+      # --- reference targets ---------------------------------------------------
+
+      # Only the TYPE named by a literal reference is checked, against the
+      # resource types the element's targetProfile allows (reduced to type
+      # names at vendor time; absent when they could not all be resolved).
+      def check_reference_target(node, value, expression)
+        allowed = node.types.first["targetTypes"]
+        return if allowed.blank? || !value.is_a?(Hash)
+
+        reference = value["reference"]
+        type = reference.is_a?(String) && reference[REFERENCE_TYPE_PATTERN, 1]
+        return if type.blank? || allowed.include?(type)
+
+        add_error(
+          code: "value",
+          diagnostics: "#{expression}.reference points to #{type}, but only #{allowed.join(', ')} " \
+                       "may be referenced here (profile: #{@profile_url})",
+          expression: "#{expression}.reference"
+        )
+      end
+
+      # --- FHIRPath invariants -------------------------------------------------
+
+      # false is the only reportable outcome: nil means Fhir::FhirPath could not
+      # evaluate the expression, and an unevaluated rule is not a broken one.
+      # The same value is walked once per profile layered on it (an extension's
+      # element, then the extension's own profile), each repeating the base
+      # invariants, so a rule is reported once per place.
+      def check_invariants(node, value, expression)
+        return unless value.is_a?(Hash)
+
+        node.constraints.each do |constraint|
+          key = constraint["key"]
+          next if key.match?(HAND_VALIDATED_INVARIANTS)
+          next unless FhirPath.check(constraint["expression"], value,
+                                     resource: @current_resource, root_resource: @payload) == false
+          next unless @reported_invariants.add?([key, expression])
+
+          issue = { code: "invariant", diagnostics: "#{expression}: #{constraint['human']} (#{key}: #{constraint['expression']})",
+                    expression: expression }
+          constraint["severity"] == "warning" ? add_warning(**issue) : add_error(**issue)
+        end
       end
     end
   end

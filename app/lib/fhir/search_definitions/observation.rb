@@ -5,6 +5,9 @@ module Fhir
       # 同じ理由(base に対象疾患を表す要素が無い)でルート直下の拡張に置かれる。
       PROBLEM_EXTENSION_URL = "http://fhir-client.local/StructureDefinition/observation-problem".freeze
 
+      # component[] の 1 要素の中の、コードと数値の場所(Fhir::Search#component_fragment)。
+      COMPONENT = { array: "component", concept: "code", value: "valueQuantity" }.freeze
+
       PARAMS = {
         "identifier" => { type: :identifier },
         "status"     => { type: :token, column: :status },
@@ -15,8 +18,22 @@ module Fhir
         "encounter"  => { type: :reference, column: :encounter_reference, target_type: "Encounter" },
         "date"       => { type: :datetime, column: :effective_time },
         # 数値の測定値(valueQuantity.value)。データ抽出の「HbA1c 8 以上」のような条件に使う。
-        # component の値(血圧など)は対象外。
-        "value-quantity" => { type: :quantity, column: :value_quantity },
+        # component の値(血圧など)は component-value-quantity / combo-value-quantity で引く。
+        "value-quantity" => { type: :quantity, column: :value_quantity, value_key: "valueQuantity" },
+        # component[] のコードと値(血圧の収縮期・拡張期など)。combo-* は「リソース直下か
+        # component のどちらか」。
+        "component-code" => { type: :token },
+        "combo-code"     => { type: :token },
+        "component-value-quantity" => { type: :quantity, component: COMPONENT },
+        "combo-value-quantity"     => { type: :quantity, column: :value_quantity, value_key: "valueQuantity",
+                                        component: COMPONENT },
+        # composite: `コード$値` の組。「HbA1c が 8 以上」を 1 つの条件として渡せるので、
+        # カンマの OR(A が 8 以上 または B が 100 以上)が書ける。component-* は同じ
+        # component 要素の中でコードと値の両方を見る。
+        "code-value-quantity"           => { type: :composite, parts: %w[code value-quantity] },
+        "component-code-value-quantity" => { type: :composite, component: COMPONENT },
+        "combo-code-value-quantity"     => { type: :composite, parts: %w[code value-quantity],
+                                             component: COMPONENT },
         # Observation.partOf は「どの実施に伴って測った値か」を指す(放射線検査の
         # 被曝線量)。R4 の参照先は投薬・撮影など複数あるが、実際に束ねているのは
         # Procedure なので参照先を絞る。

@@ -4,7 +4,8 @@ module Fhir
   # meta on write). meta.profile is resolved from Fhir::ResourceRegistry rather
   # than stored, so a profile URL change (e.g. a JP Core version bump) applies to
   # every resource, including past versions rendered via _history/vread, without
-  # a data migration.
+  # a data migration. The one stored part is a claim to a profile VARIANT
+  # (ResourceRegistry.profiles_for), which then stands in for the default.
   module Meta
     module_function
 
@@ -14,10 +15,10 @@ module Fhir
         "versionId" => version_id.to_s,
         "lastUpdated" => last_updated.utc.iso8601(3)
       }
-      profile = ResourceRegistry.entry_for(resource["resourceType"])&.fetch(:profile, nil)
-      meta["profile"] = [profile] if profile
+      profiles = ResourceRegistry.profiles_for(resource)
 
-      resource["meta"] = (resource["meta"] || {}).merge(meta)
+      resource["meta"] = (resource["meta"] || {}).except("profile").merge(meta)
+      resource["meta"]["profile"] = profiles if profiles.any?
       resource
     end
   end

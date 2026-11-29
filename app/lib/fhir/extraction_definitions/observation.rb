@@ -19,7 +19,12 @@ module Fhir
       TOKENS = {
         "status"   => { path: "status", kind: :code },
         "category" => { path: "category", kind: :codeable_concept_list },
-        "code"     => { path: "code", kind: :codeable_concept }
+        "code"     => { path: "code", kind: :codeable_concept },
+        "component-code" => { path: "component.code", kind: :codeable_concept_list },
+        "combo-code" => [
+          { path: "code", kind: :codeable_concept },
+          { path: "component.code", kind: :codeable_concept_list }
+        ]
       }.freeze
     end
   end
