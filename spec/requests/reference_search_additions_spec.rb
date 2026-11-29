@@ -157,6 +157,14 @@ RSpec.describe "Reference, boolean and history search additions", type: :request
       get "/Task", params: { "due" => "lt2026-11-29", "_summary" => "count" }, headers: strict
       expect(JSON.parse(response.body)["total"]).to eq(1)
     end
+
+    it "does not treat a task due on the day as before that day" do
+      due_today = create_task("2026-11-29")
+
+      expect(ids("/Task", "due" => "lt2026-11-29")).to eq([overdue])
+      expect(ids("/Task", "due" => "ge2026-11-29")).to contain_exactly(due_today, later)
+      expect(ids("/Task", "due" => "le2026-11-29")).to contain_exactly(overdue, due_today)
+    end
   end
 
   describe "type-level _history with _deleted=true" do

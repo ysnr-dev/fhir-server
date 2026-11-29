@@ -11,17 +11,22 @@ module Fhir
   #   date-precision - date / datetime の丸め方。"month"(既定)/ "day" / "year"。
   #   timezone       - 日付を丸める日境界(±HH:MM)。既定はサーバーのローカルタイムゾーン。
   #   limit          - 返す群の上限(既定 1000、最大 5000)。件数の多い群から返す。
+  #   min / max      - 群ごとの最小・最大を添える date / datetime の検索パラメータ名(1 つずつ)。
+  #                    「最も古い未対応の Task の日付」を群ごとに取るのに使う。
   #
   # 応答は Parameters:
   #   parameter[].name = "group"  part: 切り口ごとの値(name は検索パラメータ名)と
   #                                 { name: "count", valueInteger }。値を持たないリソースの
-  #                                 群は、その切り口の part が無い。
+  #                                 群は、その切り口の part が無い。min / max を指定すると
+  #                                 { name: "min" | "max", valueDateTime | valueDate } が付く
+  #                                 (群のどのリソースも値を持たなければ付かない)。
   #   parameter[].name = "total"  (valueInteger: 検索に当たったリソースの総数)
   #
   # 1 つのリソースが切り口の値を複数持つとき(コーディングが 2 つある code など)は、
   # それぞれの群に 1 件ずつ数える。そのため群の件数の合計は total を超えることがある。
   class CountBy
-    OPERATION_PARAMS = %w[by date-precision timezone limit].freeze
+    OPERATION_PARAMS = %w[by date-precision timezone limit min max].freeze
+    EXTREMES = { "min" => "MIN", "max" => "MAX" }.freeze
     TIMEZONE_PATTERN = /\A[+-]\d{2}:\d{2}\z/.freeze
     PRECISIONS = { "day" => "YYYY-MM-DD", "month" => "YYYY-MM", "year" => "YYYY" }.freeze
     MAX_KEYS = 2
@@ -58,6 +63,12 @@ module Fhir
                        "(needs a token, a column-backed reference, a date or a boolean search parameter)")
       end
 
+      extremes = EXTREMES.keys.filter_map { |name| operation_param(name) && [name, extreme_for(name)] }
+      unknown = extremes.filter_map { |name, extreme| "#{name} '#{operation_param(name)}'" unless extreme }
+      if unknown.any?
+        return invalid("#{unknown.join(', ')} must name a date search parameter of #{resource_type}")
+      end
+
       if handling == "strict"
         unsupported = searcher.unsupported_clause_names
         if unsupported.any?
@@ -66,7 +77,7 @@ module Fhir
         end
       end
 
-      Operation::Result.new(status: :ok, resource: parameters(keys))
+      Operation::Result.new(status: :ok, resource: parameters(keys, extremes.map(&:last)))
     end
 
     private
@@ -166,17 +177,32 @@ module Fhir
       )
     end
 
+    # MIN / MAX over a date column: the SQL aggregate and the Parameters part
+    # for its value (absent when no resource in the group carries one).
+    def extreme_for(name)
+      definition = searcher.definition_for(operation_param(name))
+      return nil unless definition && %i[date datetime].include?(definition[:type]) && definition[:column]
+
+      value_key = definition[:type] == :datetime ? "valueDateTime" : "valueDate"
+      { sql: "#{EXTREMES.fetch(name)}(#{column(definition[:column])})",
+        part: lambda do |value|
+          value && { "name" => name, value_key => value.respond_to?(:utc) ? value.utc.iso8601 : value.to_s }
+        end }
+    end
+
     def timezone_offset_minutes
       sign = timezone_raw[0] == "-" ? -1 : 1
       hours, minutes = timezone_raw[1..].split(":").map(&:to_i)
       sign * (hours * 60 + minutes)
     end
 
-    def parameters(keys)
+    def parameters(keys, extremes)
       scope = searcher.filtered_scope
-      groups = grouped_counts(scope, keys).map do |values, count|
+      groups = grouped_counts(scope, keys, extremes).map do |values, count, extreme_values|
         parts = keys.filter_map { |key| key.part.call(*values.shift(key.expressions.size)) }
-        { "name" => "group", "part" => parts + [{ "name" => "count", "valueInteger" => count }] }
+        parts << { "name" => "count", "valueInteger" => count }
+        parts.concat(extremes.zip(extreme_values).filter_map { |extreme, value| extreme[:part].call(value) })
+        { "name" => "group", "part" => parts }
       end
       { "resourceType" => "Parameters",
         "parameter" => groups + [{ "name" => "total", "valueInteger" => scope.count }] }
@@ -185,15 +211,16 @@ module Fhir
     # COUNT(DISTINCT id): a resource is counted once per group even when two
     # joined token rows land it in the same one (the same code under a repeated
     # coding).
-    def grouped_counts(scope, keys)
+    def grouped_counts(scope, keys, extremes)
       expressions = keys.flat_map(&:expressions)
       counted = "COUNT(DISTINCT #{table}.id)"
       keys.filter_map(&:join).reduce(scope) { |joined, join| joined.joins(join) }
           .group(*expressions.map { |expression| Arel.sql(expression) })
           .order(Arel.sql("#{counted} DESC"), *expressions.map { |expression| Arel.sql(expression) })
           .limit(limit)
-          .pluck(*expressions.map { |expression| Arel.sql(expression) }, Arel.sql(counted))
-          .map { |row| [row[0...-1], row.last] }
+          .pluck(*expressions.map { |expression| Arel.sql(expression) }, Arel.sql(counted),
+                 *extremes.map { |extreme| Arel.sql(extreme[:sql]) })
+          .map { |row| [row[0, expressions.size], row[expressions.size], row[(expressions.size + 1)..]] }
     end
 
     def invalid(diagnostics)

@@ -74,7 +74,7 @@ curl -s "http://localhost:3000/ServiceRequest?reason-reference=Condition/{condit
 | `GET` | `/{Resource}/$distinct-dates` | 独自 operation: date 検索パラメータが取る値の重複なし集合（新しい順）。`date-param`（必須）・`precision=day\|full`・`timezone=±HH:MM`（既定はサーバーのローカルゾーン）・`limit`・`count=true`（日付ごとの件数） |
 | `GET` | `/Observation/$lastn` | 項目（`code`）ごとの最新 N 件を searchset Bundle で返す（検査値・バイタルの最新値の一覧用）。通常の Observation の検索パラメータで絞り込み、`max` で項目ごとの件数を指定（既定 1、最大 100）。項目は `code` の先頭 coding の `system\|code`（coding が無ければ `code.text`）で判定し、新しさは `date`（`effectiveDateTime` / `effectivePeriod.start`）で比べる。`status` では自動で絞らないので、取り消し済みを除くなら `status=final,amended` などを付ける。`_sort` は効かない |
 | `GET` | `/{Resource}/$next-identifier` | 独自 operation: `system`（必須）の identifier で次に使える番号を払い出す（`Parameters` の `value`）。数字だけの値を数値として比べ、払い出し済み・登録済み（削除済み含む）の最大値 + 1 を返す。同時に呼んでも同じ番号は返らない。登録の一部なので write スコープ |
-| `GET` | `/{Resource}/$count-by` | 独自 operation: 検索に当たったリソースを検索パラメータの値ごとに数える。`by`（必須。カンマ区切りで 2 つまで）・`date-precision=month\|day\|year`・`timezone`・`limit`。詳細は下の「件数の内訳（`$count-by`）」 |
+| `GET` | `/{Resource}/$count-by` | 独自 operation: 検索に当たったリソースを検索パラメータの値ごとに数える。`by`（必須。カンマ区切りで 2 つまで）・`date-precision=month\|day\|year`・`timezone`・`limit`・`min` / `max`。詳細は下の「件数の内訳（`$count-by`）」 |
 | `GET` | `/{Resource}/_history` | タイプレベル履歴（`_count` / `_since` 対応）。検索パラメータを付けると、合致するリソース（削除済みを含む）の全版に絞る（例: `ServiceRequest/_history?based-on=ServiceRequest/X` でオーダー明細の履歴）。絞り込み時は通常の読み取りスコープで引け、未対応パラメータは 400。絞り込み無しは system スコープのみ。`_deleted=true`（独自）を付けると、**いま削除されている**リソースの版だけに絞る（検索パラメータとの併用可） |
 | `GET` | `/{Resource}/:id/_history` | インスタンスのバージョン履歴（Bundle） |
 | `GET` | `/{Resource}/:id/_history/:vid` | 特定バージョンの参照（vread） |
@@ -163,12 +163,17 @@ curl -s 'http://localhost:3000/Task/$count-by?by=owner,code&status=requested,in-
 
 # 病名の登録件数を月別に（日本時間で丸める）
 curl -s 'http://localhost:3000/Condition/$count-by?by=recorded-date&recorded-date=ge2026-04-01'
+
+# 担当者 × 種別ごとの件数に、最も古い作成日を添える
+curl -s 'http://localhost:3000/Task/$count-by?by=owner,code&status=requested&min=authored-on'
 ```
 
 - `by` に使えるのは token（コードごと）、列を持つ reference（参照先ごと）、date / datetime（期間ごと）、boolean です。
   `based-on` のような 0..* の参照、`_id`、composite は使えません（400）。
 - 応答は `Parameters` で、`group` ごとに切り口の値と `count`、最後に検索全体の `total` が入ります。
   値を持たないリソースの群は、その切り口の `part` がありません。件数の多い群から返します。
+- `min` / `max` に date / datetime の検索パラメータ名を渡すと、群ごとの最小・最大が `min` / `max` の `part`
+  （`valueDateTime` か `valueDate`）で付きます。群のどのリソースも値を持たなければ付きません。日付以外の名前は 400 です。
 - 1 つのリソースが切り口の値を複数持つとき（コーディングが 2 つある `code` など）は、それぞれの群に
   1 件ずつ数えます。群の件数の合計は `total` を超えることがあります。
 

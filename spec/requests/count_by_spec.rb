@@ -72,6 +72,24 @@ RSpec.describe "$count-by", type: :request do
     expect(groups).to contain_exactly([{ "authored-on" => "2026-11" }, 3], [{ "authored-on" => "2026-10" }, 2])
   end
 
+  it "adds the earliest and latest date of each group" do
+    get "/Task/$count-by", params: { by: "owner", status: "requested", min: "authored-on", max: "authored-on" }
+    expect(response).to have_http_status(:ok), response.body
+
+    groups = JSON.parse(response.body)["parameter"].select { |p| p["name"] == "group" }
+    of_a = groups.find { |g| g["part"].any? { |part| part.dig("valueReference", "reference") == "Practitioner/#{owner_a}" } }
+    values = of_a["part"].to_h { |part| [part["name"], part["valueDateTime"] || part["valueInteger"]] }
+    expect(values["count"]).to eq(3)
+    expect(Time.iso8601(values["min"])).to eq(Time.iso8601("2026-10-05T10:00:00+09:00"))
+    expect(Time.iso8601(values["max"])).to eq(Time.iso8601("2026-11-02T10:00:00+09:00"))
+  end
+
+  it "rejects min on a parameter that is not a date" do
+    get "/Task/$count-by", params: { by: "owner", min: "code" }
+    expect(response).to have_http_status(:bad_request)
+    expect(response.body).to include("min 'code'")
+  end
+
   it "counts a multi-coded resource once per coding" do
     payload = valid_task_payload(for_id: patient_id, owner_id: owner_a)
     payload["code"] = { "coding" => [{ "system" => code_system, "code" => "followup" },
