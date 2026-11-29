@@ -147,4 +147,63 @@ RSpec.describe "Search modifiers and composite parameters", type: :request do
       expect(response).to have_http_status(:bad_request)
     end
   end
+
+  describe "token :below (code prefix)" do
+    let(:icd10) { "http://jpfhir.jp/fhir/core/mhlw/CodeSystem/ICD10-2013-full" }
+    let(:other) { "http://example.org/other-codes" }
+    let(:patient_id) { create_patient }
+
+    def create_condition(system, code)
+      payload = valid_condition_payload(subject_id: patient_id).merge(
+        "code" => { "coding" => [{ "system" => system, "code" => code }], "text" => "E11 という文字を含む病名" }
+      )
+      post "/Condition", params: payload, as: :json
+      expect(response).to have_http_status(:created), response.body
+      JSON.parse(response.body)["id"]
+    end
+
+    let!(:e11) { create_condition(icd10, "E11") }
+    let!(:e119) { create_condition(icd10, "E119") }
+    let!(:e12) { create_condition(icd10, "E12") }
+    let!(:foreign) { create_condition(other, "E11X") }
+    let!(:wildcard) { create_condition(other, "E1_Z") }
+
+    it "matches codes starting with the value, in any system" do
+      expect(search("/Condition", "code:below" => "E11")).to contain_exactly(e11, e119, foreign)
+    end
+
+    it "compares the system exactly when one is given" do
+      expect(search("/Condition", "code:below" => "#{icd10}|E11")).to contain_exactly(e11, e119)
+      expect(search("/Condition", "code:below" => "#{icd10}|")).to contain_exactly(e11, e119, e12)
+    end
+
+    it "ORs comma values and is case-sensitive" do
+      expect(search("/Condition", "code:below" => "E119,E12")).to contain_exactly(e119, e12)
+      expect(search("/Condition", "code:below" => "e11")).to eq([])
+    end
+
+    it "treats LIKE wildcards in the value literally" do
+      expect(search("/Condition", "code:below" => "E1_")).to contain_exactly(wildcard)
+      expect(search("/Condition", "code:below" => "E%")).to eq([])
+    end
+
+    it "does not fall back to the free-text side of a token_or_text param" do
+      expect(search("/Condition", "code:below" => "E11 と")).to eq([])
+    end
+
+    it "works on plain token params and at the end of a chain" do
+      expect(search("/Condition", "clinical-status:below" => "act")).to include(e11, e12)
+      expect(search("/Condition", "clinical-status:below" => "res")).to eq([])
+      get "/Patient", params: { "_has:Condition:subject:code:below" => "E119" }, headers: strict
+      expect(response).to have_http_status(:ok), response.body
+      expect(JSON.parse(response.body)["entry"].map { |e| e["resource"]["id"] }).to eq([patient_id])
+    end
+
+    it "is rejected on _id and on non-token params" do
+      get "/Condition", params: { "_id:below" => "a" }, headers: strict
+      expect(response).to have_http_status(:bad_request)
+      get "/Condition", params: { "subject:below" => "Patient/1" }, headers: strict
+      expect(response).to have_http_status(:bad_request)
+    end
+  end
 end

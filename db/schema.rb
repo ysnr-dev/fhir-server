@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_21_000001) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1003,6 +1003,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_21_000001) do
     t.string "code", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index ["resource_type", "param_name", "code"], name: "index_resource_tokens_on_code_prefix", opclass: { code: :text_pattern_ops }
     t.index ["resource_type", "param_name", "code"], name: "index_resource_tokens_on_resource_type_and_param_name_and_code"
     t.index ["resource_type", "param_name", "system", "code"], name: "idx_on_resource_type_param_name_system_code_a947949d85"
     t.index ["resource_type", "resource_id"], name: "index_resource_tokens_on_resource_type_and_resource_id"

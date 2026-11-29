@@ -185,8 +185,9 @@ module Fhir
       return true if modifier.nil?
 
       case definition[:type]
-      when :token then modifier == "not" || text_modifier?(clause)
-      when :token_or_text then STRING_MODIFIERS.include?(modifier) || text_modifier?(clause)
+      when :token then modifier == "not" || text_modifier?(clause) || below_modifier?(definition, clause)
+      when :token_or_text
+        STRING_MODIFIERS.include?(modifier) || text_modifier?(clause) || below_modifier?(definition, clause)
       when :string then STRING_MODIFIERS.include?(modifier)
       when :uri then URI_MODIFIERS.include?(modifier)
       when :identifier then IDENTIFIER_MODIFIERS.include?(modifier)
@@ -197,6 +198,11 @@ module Fhir
 
     def text_modifier?(clause)
       clause.modifier == "text" && token_text_paths(clause.name).any?
+    end
+
+    # :below needs the resource_tokens rows, so _id (matched on its column) has none.
+    def below_modifier?(definition, clause)
+      clause.modifier == "below" && definition[:backing] != :column
     end
 
     # Single source of truth for whether (and how) a clause is honored, shared
@@ -516,7 +522,7 @@ module Fhir
         return column_token_fragment(scope, definition[:column], clause, negate: negate)
       end
 
-      token_ids = token_id_scope(canonical_name(clause.name), clause.values)
+      token_ids = token_id_scope(canonical_name(clause.name), clause.values, below: clause.modifier == "below")
       return scope unless token_ids
       # :not excludes any resource with a matching token row; resources without
       # a row for this param (no value at all) match, per spec.
@@ -540,8 +546,8 @@ module Fhir
 
     # A resource_tokens subquery selecting the resource_ids whose (system, code) rows
     # satisfy any of the clause values, or nil when there are no values to match.
-    def token_id_scope(param_name, values)
-      fragments = values.map { |v| token_value_fragment(v) }
+    def token_id_scope(param_name, values, below: false)
+      fragments = values.map { |v| token_value_fragment(v, below: below) }
       return nil if fragments.empty?
 
       sql = fragments.map(&:first).join(" OR ")
@@ -551,17 +557,33 @@ module Fhir
 
     # The four FHIR token forms: `code` (any system), `system|code`, `system|` (any
     # code in the system), `|code` (code with no system).
-    def token_value_fragment(value)
-      return ["code = ?", [value]] unless value.include?("|")
+    #
+    # :below (below: true) turns the code comparison into a case-sensitive
+    # prefix match; the system is still compared exactly. This is NOT the
+    # spec's subsumption test (which needs the CodeSystem hierarchy) -- it is
+    # right for code systems whose hierarchy is spelled out in the code itself
+    # (ICD-10 "E11" -> "E11.9", YJ ingredient 7 digits, JLAC analyte 5 digits)
+    # and meaningless for the others (LOINC, SNOMED CT). The prefix is served
+    # by index_resource_tokens_on_code_prefix (text_pattern_ops).
+    def token_value_fragment(value, below: false)
+      return [code_condition(below), [code_operand(value, below)]] unless value.include?("|")
 
       system, code = value.split("|", 2)
       if system.empty?
-        ["(system IS NULL AND code = ?)", [code]]
+        ["(system IS NULL AND #{code_condition(below)})", [code_operand(code, below)]]
       elsif code.empty?
         ["system = ?", [system]]
       else
-        ["(system = ? AND code = ?)", [system, code]]
+        ["(system = ? AND #{code_condition(below)})", [system, code_operand(code, below)]]
       end
+    end
+
+    def code_condition(below)
+      below ? "code LIKE ?" : "code = ?"
+    end
+
+    def code_operand(code, below)
+      below ? "#{like_escape(code)}%" : code
     end
 
     # token side (resource_tokens membership) OR text side (text_column ILIKE). The
@@ -570,9 +592,12 @@ module Fhir
     def token_or_text_fragment(scope, definition, clause)
       return json_text_fragment(scope, token_text_paths(clause.name), clause) if clause.modifier == "text"
 
-      mode = string_mode(clause.modifier)
-      token_ids = token_id_scope(canonical_name(clause.name), clause.values)
+      # :below is a statement about codes, so the free-text side sits it out.
+      below = clause.modifier == "below"
+      token_ids = token_id_scope(canonical_name(clause.name), clause.values, below: below)
+      return token_ids ? scope.where(id: token_ids) : scope if below
 
+      mode = string_mode(clause.modifier)
       fragments = []
       fragments << ["#{model.table_name}.id IN (#{token_ids.to_sql})", []] if token_ids
       clause.values.each do |v|

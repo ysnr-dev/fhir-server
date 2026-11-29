@@ -68,7 +68,7 @@ curl -s "http://localhost:3000/ServiceRequest?reason-reference=Condition/{condit
 | `PATCH` | `/{Resource}/:id` | 部分更新（JSON Patch, RFC 6902。`Content-Type: application/json-patch+json`） |
 | `DELETE` | `/{Resource}/:id` | 削除（論理削除） |
 | `DELETE` | `/{Resource}?{criteria}` | 条件付き削除（該当全件を削除。`conditionalDelete: "multiple"`） |
-| `GET` | `/{Resource}` | 検索（Bundle）。チェーン検索（3 セグメントまでの多段対応）・`_has`・`_include`/`_revinclude`・`_sort`・`_count`（上限 500）/`_offset`・`_summary`（`true` / `text` / `data` / `count`）/`_elements`・`_total`・`_tag`（全リソース型）・`:missing`・`:not`（token / uri 型）・`:text`（token 型）・`identifier:of-type`・`:identifier`（reference 型）・composite 検索（Observation）・`Prefer: handling=strict` 等に対応。修飾子と composite の詳細は下の「検索の修飾子と composite 検索」 |
+| `GET` | `/{Resource}` | 検索（Bundle）。チェーン検索（3 セグメントまでの多段対応）・`_has`・`_include`/`_revinclude`・`_sort`・`_count`（上限 500）/`_offset`・`_summary`（`true` / `text` / `data` / `count`）/`_elements`・`_total`・`_tag`（全リソース型）・`:missing`・`:not`（token / uri 型）・`:text` / `:below`（token 型）・`identifier:of-type`・`:identifier`（reference 型）・composite 検索（Observation）・`Prefer: handling=strict` 等に対応。修飾子と composite の詳細は下の「検索の修飾子と composite 検索」 |
 | `POST` | `/{Resource}/_search` | 検索条件をボディ（`application/x-www-form-urlencoded`）で渡す検索。結果は `GET /{Resource}` と同じ。識別子や氏名が URL・アクセスログ・監査ログの `request_path` に残らない。URL 側のパラメータとは AND で合成される。ボディがあるのに他の Content-Type なら 415 |
 | `GET` / `POST` | `/Patient/:id/{Resource}`、`/Patient/:id/{Resource}/_search` | 患者コンパートメント検索。その患者に属するリソースだけを対象に、通常の検索パラメータをすべて使える（`$everything` と同じ所属判定）。患者が無ければ 404、削除済みなら 410、コンパートメントに属さない型（`Medication` など）は 400 |
 | `GET` | `/{Resource}/$distinct-dates` | 独自 operation: date 検索パラメータが取る値の重複なし集合（新しい順）。`date-param`（必須）・`precision=day\|full`・`timezone=±HH:MM`（既定はサーバーのローカルゾーン）・`limit`・`count=true`（日付ごとの件数） |
@@ -103,6 +103,7 @@ API からは読み取り専用です。認証有効時、監査ログの参照�
 | `identifier:of-type=system\|code\|value` | `Identifier.type` のコードと `value` が**同じ Identifier** で一致するもの。3 つとも必須 |
 | `identifier:text=カルテ` | `Identifier.type.text` の前方一致（大文字小文字を区別しない） |
 | `code:text=ヘモ` | token 型全般。`CodeableConcept.text` / `Coding.display` の前方一致。表示名を持たないプリミティブな code（`status` など）には使えない |
+| `code:below=E11` / `code:below=system\|E11` | token 型全般（`_id` を除く）。コードの**前方一致**（大文字小文字を区別）。system は完全一致。FHIR 仕様の「下位概念を含む」ではなく文字列の前方一致で、ICD-10・YJ の成分 7 桁・JLAC の分析物 5 桁のように階層がコードの桁に現れる体系向け。`code` のような表示名でも引けるパラメータでも、`:below` はコードだけを見る |
 | `subject:identifier=system\|value` | reference 型。参照要素そのものが持つ論理参照（`Reference.identifier`）に一致するもの。参照**先**リソースの識別子で引くのはチェーン検索（`subject.identifier=...`） |
 | `value-quantity=ge7\|http://unitsofmeasure.org\|%` | 数値に加えて単位の一致を見る。`\|system\|code` は両方、`\|\|code` は `code` か `unit` のどちらか。単位換算（mg と g など）はしない |
 
