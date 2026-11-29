@@ -83,6 +83,16 @@ module Fhir
       datetime(value)
     end
 
+    # valueBoolean of the first extension whose url is one of `urls`. nil when no
+    # such extension exists or its value is not a boolean.
+    def extension_boolean(extensions, urls)
+      extension = Array(extensions).find do |element|
+        element.is_a?(Hash) && urls.include?(element["url"])
+      end
+      value = extension && extension["valueBoolean"]
+      [true, false].include?(value) ? value : nil
+    end
+
     # valueString of the first extension whose url is one of `urls`. nil when no such
     # extension exists or its value is blank. Used for local string extensions such as
     # a medication's lot number.
@@ -173,6 +183,25 @@ module Fhir
       Array(names).flat_map do |name|
         [name["text"], name["family"], *Array(name["given"])]
       end.compact.join(" ")
+    end
+
+    # all_name_representations, made forgiving for Japanese input: every token is
+    # kana-folded (see kana_fold), and each name also contributes its text and its
+    # family+given with the whitespace removed, so "やまだたろう" finds
+    # { family: "ヤマダ", given: ["タロウ"] }. The search value is folded the same way
+    # (fold_kana: in the search definitions).
+    def searchable_names(names)
+      Array(names).select { |name| name.is_a?(Hash) }.flat_map do |name|
+        parts = [name["family"], *Array(name["given"])].compact
+        [name["text"], *parts, name["text"] && compact_text(name["text"]), parts.join]
+      end.filter_map { |token| kana_fold(token).presence }.uniq.join(" ")
+    end
+
+    # Unicode NFKC (half-width kana -> full-width, full-width alphanumerics ->
+    # ASCII, the ideographic space -> a plain space) and hiragana -> katakana, so
+    # the same reading typed in different scripts compares equal.
+    def kana_fold(value)
+      value.to_s.unicode_normalize(:nfkc).tr("ぁ-ゖゝゞ", "ァ-ヶヽヾ").strip
     end
 
     # Every `name` across a 0..* backbone array that carries one (Device.deviceName),

@@ -3,7 +3,7 @@ module Fhir
     module RelatedPerson
       PARAMS = {
         "identifier"   => { type: :identifier },
-        "name"         => { type: :string, column: :name_text, word_boundary: true },
+        "name"         => { type: :string, column: :name_text, word_boundary: true, fold_kana: true },
         "gender"       => { type: :token, column: :gender },
         "birthdate"    => { type: :date, column: :birth_date },
         # patient is 1..1 in FHIR, so every RelatedPerson is in a compartment.

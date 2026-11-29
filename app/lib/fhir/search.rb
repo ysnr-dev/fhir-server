@@ -490,9 +490,10 @@ module Fhir
     # --- :string -----------------------------------------------------------
 
     # Columns that store a reduced form of the value -- digits alone (digits_only:
-    # Patient#phone_digits) or whitespace removed (compact:
-    # QuestionnaireResponse#author_name_key) -- need the query value reduced the same
-    # way; a value that reduces to nothing matches nothing.
+    # Patient#phone_digits), whitespace removed (compact:
+    # QuestionnaireResponse#author_name_key) or kana-folded (fold_kana:
+    # Patient#name_text) -- need the query value reduced the same way; a value that
+    # reduces to nothing matches nothing.
     def string_fragment(scope, column, clause, word_boundary: false, reduce: nil)
       mode = string_mode(clause.modifier)
       where_or(scope, clause.values.map do |v|
@@ -505,6 +506,7 @@ module Fhir
 
     def string_reducer(definition)
       return :digits if definition[:digits_only]
+      return :kana_fold if definition[:fold_kana]
 
       :compact_text if definition[:compact]
     end

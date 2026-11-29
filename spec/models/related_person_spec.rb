@@ -32,7 +32,7 @@ RSpec.describe RelatedPerson do
       expect(related_person.patient_reference).to eq("Patient/p1")
       expect(related_person.relationship_code).to eq("MTH")
       # Kana representations land in name_text alongside the official name.
-      expect(related_person.name_text).to eq("山田 花子 ヤマダ ハナコ")
+      expect(related_person.name_text).to eq("山田 花子 山田花子 ヤマダ ハナコ ヤマダハナコ")
       expect(related_person.gender).to eq("female")
       expect(related_person.birth_date).to eq(Date.new(1970, 4, 1))
     end

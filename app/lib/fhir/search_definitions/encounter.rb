@@ -20,7 +20,15 @@ module Fhir
         # 予約側から見る場合は _revinclude=Encounter:appointment。
         "appointment"      => { type: :reference, multiple: true, jsonb_key: "appointment",
                                  ref_path: %w[reference], target_type: "Appointment" },
-        "date"           => { type: :datetime, column: :period_start, end_column: :period_end }
+        "date"           => { type: :datetime, column: :period_start, end_column: :period_end },
+        # date は期間の重なりで当たる(年をまたぐ入院は両方の年に出る)。date-start は
+        # period.start だけを点として比べる(R5 の date-start と同じ。R4 には無い)。
+        # 「その年度に始まった受診」を数えるのに使う。
+        "date-start"     => { type: :datetime, column: :period_start },
+        # hospitalization.admitSource(R4 に検索パラメータは無い。独自)。
+        "admit-source"   => { type: :token },
+        # ローカル拡張 encounter-ambulance(救急車で搬送されて入院。独自)。
+        "ambulance"      => { type: :boolean, column: :ambulance }
       }.freeze
     end
   end

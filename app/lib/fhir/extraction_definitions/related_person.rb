@@ -10,7 +10,7 @@ module Fhir
         active: { path: "active" },
         patient_reference: { path: "patient.reference" },
         relationship_code: { path: "relationship", transform: :concept_list_code },
-        name_text: { path: "name", transform: :all_name_representations },
+        name_text: { path: "name", transform: :searchable_names },
         gender: { path: "gender" },
         birth_date: { path: "birthDate", transform: :partial_date }
       }.freeze

@@ -130,6 +130,15 @@ RSpec.describe Fhir::FieldExtractor do
       expect(text).to include("山田", "太郎", "次郎", "ヤマダ", "タロウ")
     end
 
+    it "kana-folds every representation and adds the forms without a space for the name search" do
+      text = described_class.searchable_names(
+        [{ "family" => "山田", "given" => ["太郎"] }, { "text" => "やまだ　ﾀﾛｳ" }, { "family" => "ヤマダ", "given" => ["タロウ"] }]
+      )
+      # name.text は空白込みで 1 つの表記(「ヤマダ タロウ」)として入る。
+      expect(text).to eq("山田 太郎 山田太郎 ヤマダ タロウ ヤマダタロウ ヤマダ タロウ")
+      expect(described_class.searchable_names(nil)).to eq("")
+    end
+
     it "is nil/empty-safe" do
       expect(described_class.official_family(nil)).to be_nil
       expect(described_class.official_given(nil)).to eq("")

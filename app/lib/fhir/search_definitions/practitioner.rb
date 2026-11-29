@@ -3,7 +3,7 @@ module Fhir
     module Practitioner
       PARAMS = {
         "identifier" => { type: :identifier },
-        "name"       => { type: :string, column: :name_text, word_boundary: true },
+        "name"       => { type: :string, column: :name_text, word_boundary: true, fold_kana: true },
         "family"     => { type: :string, column: :family },
         "given"      => { type: :string, column: :given, word_boundary: true },
         "gender"     => { type: :token, column: :gender },

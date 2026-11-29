@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_000003) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_000005) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -396,6 +396,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000003) do
     t.datetime "updated_at", null: false
     t.string "service_provider_reference"
     t.datetime "period_end"
+    t.boolean "ambulance"
     t.index ["class_code"], name: "index_encounters_on_class_code"
     t.index ["content"], name: "index_encounters_on_content", using: :gin
     t.index ["deleted"], name: "index_encounters_on_deleted"

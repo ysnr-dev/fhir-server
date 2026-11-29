@@ -3,7 +3,7 @@ module Fhir
     module Patient
       PARAMS = {
         "identifier" => { type: :identifier },
-        "name"       => { type: :string, column: :name_text, word_boundary: true },
+        "name"       => { type: :string, column: :name_text, word_boundary: true, fold_kana: true },
         "family"     => { type: :string, column: :family },
         "given"      => { type: :string, column: :given, word_boundary: true },
         # address_text / phone_digits hold every address / phone number space-joined,

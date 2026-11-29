@@ -153,6 +153,37 @@ composite には `:missing` などの修飾子と `_sort` は使えません。`
 `resource_tokens` を使うので、既存データがある環境では `bin/rails fhir:reindex_tokens RESOURCE_TYPE=Observation`
 を一度実行してください。
 
+## 氏名検索のかな正規化
+
+Patient / Practitioner / RelatedPerson の `name` は、索引する値と検索値の両方を同じ規則で揃えてから比べます。
+
+- Unicode の NFKC 正規化（半角カナ → 全角カナ、全角英数 → 半角、全角空白 → 半角空白）と、ひらがな → カタカナ。
+  `name=やまだ` / `name=ﾔﾏﾀﾞ` / `name=ヤマダ` は同じ結果になります。
+- 名前ごとに、姓と名を続けた形と、`text` から空白を除いた形も索引します。`name=ヤマダタロウ` / `name=山田太郎` は
+  `{ family: "ヤマダ", given: ["タロウ"] }` に当たります。
+- `:exact` / `:contains` も同じ規則で揃えた値どうしを比べます（`:exact` はかなの種類と全角・半角を区別しません）。
+- `family` / `given` は対象外です（official の氏名だけを持つ列で、揃えていません）。チェーン検索
+  （`PractitionerRole?practitioner.name=`）にも効きます。
+
+## Encounter の救急搬送の検索（独自）
+
+```bash
+# 2026 年度に始まった救急外来の受診のうち、来院方法が救急車のものの件数
+curl -G -s 'http://localhost:3000/Encounter' --data-urlencode 'class=EMER' \
+  --data-urlencode 'admit-source=http://fhir-client.local/CodeSystem/emergency-arrival-mode|ambulance' \
+  --data-urlencode 'date-start=ge2026-04-01' --data-urlencode 'date-start=le2027-03-31' \
+  --data-urlencode '_summary=count'
+
+# 2026 年度に始まった入院のうち、救急車で搬送されたもの
+curl -s 'http://localhost:3000/Encounter?class=IMP&ambulance=true&date-start=ge2026-04-01&date-start=le2027-03-31'
+```
+
+- `admit-source`（token）: `hospitalization.admitSource` の coding。R4 に検索パラメータの定義は無く、独自です。
+- `ambulance`（boolean）: ローカル拡張 `http://fhir-client.local/StructureDefinition/encounter-ambulance` の
+  `valueBoolean`。拡張の無い Encounter は `ambulance:missing=true` で引けます。
+- `date-start`（date）: `period.start` だけを点として比べます（R5 の `date-start` と同じ。R4 には無い）。`date` は
+  期間の重なりで当たるので、年度をまたぐ入院は両方の年度に出ます。「その年度に始まった受診」は `date-start` で数えます。
+
 ## 件数の内訳（`$count-by`）
 
 検索条件に当たったリソースを、検索パラメータの値ごとに数えます。本文を読まずに内訳だけを取る用途です。
@@ -225,8 +256,9 @@ curl -i -X DELETE http://localhost:3000/Patient/{id}
 # identifier（system|value または value のみ）
 curl -s "http://localhost:3000/Patient?identifier=12345"
 
-# 氏名（漢字・カナどちらも部分一致）
+# 氏名（漢字・カナどちらも前方一致。ひらがな・半角カナ・姓名を続けた入力でも当たる）
 curl -G -s "http://localhost:3000/Patient" --data-urlencode "name=ヤマダ"
+curl -G -s "http://localhost:3000/Patient" --data-urlencode "name=やまだたろう"
 
 # gender / birthdate（プレフィックス ge/le/gt/lt 対応）/ ページング
 curl -s "http://localhost:3000/Patient?gender=male&birthdate=ge1980-01-01&_count=20&_offset=0"
