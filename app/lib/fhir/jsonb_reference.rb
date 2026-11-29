@@ -11,7 +11,9 @@ module Fhir
   # would also match a DIFFERENT extension carrying the same reference, since
   # containment only asks "is there an element like this"), and :nested_path names
   # array keys INSIDE the element for parameters whose target sits one array deeper
-  # (Composition.section[].entry[]).
+  # (Composition.section[].entry[]). :object marks a 0..1 element that is a
+  # single object rather than an array (Observation.device) and has no extracted
+  # column -- the containment then names the object itself, not an array of them.
   module JsonbReference
     module_function
 
@@ -33,7 +35,11 @@ module Fhir
 
     # The JSON document for `content @> ?` matching one reference.
     def containment(definition, ref)
-      { definition[:jsonb_key] => [containment_element(definition, ref)] }.to_json
+      { definition[:jsonb_key] => wrap(definition, containment_element(definition, ref)) }.to_json
+    end
+
+    def wrap(definition, element)
+      definition[:object] ? element : [element]
     end
 
     # The same element with the reference left out: "an element of this kind
@@ -43,12 +49,43 @@ module Fhir
     def presence_containment(definition)
       element = definition[:element_match] || {}
       element = element.merge(definition[:nested_path].first => []) if definition[:nested_path]
-      { definition[:jsonb_key] => [element] }.to_json
+      { definition[:jsonb_key] => wrap(definition, element) }.to_json
+    end
+
+    # A subselect yielding one row per reference string the element holds, as
+    # column `ref` -- the SQL twin of #refs_in, for joining references against
+    # another query without pulling either side into Ruby. `content` is the
+    # (qualified) jsonb column expression; every other piece comes from the
+    # registry and is quoted.
+    def refs_sql(definition, content)
+      conn = ActiveRecord::Base.connection
+      holder = "#{content} -> #{conn.quote(definition[:jsonb_key])}"
+      source = definition[:object] ? "(SELECT #{holder} AS node) AS refs_outer" : "#{elements_sql(holder)} AS refs_outer(node)"
+      conditions = []
+      if definition[:element_match]
+        conditions << "refs_outer.node @> #{conn.quote(definition[:element_match].to_json)}::jsonb"
+      end
+
+      node = "refs_outer.node"
+      Array(definition[:nested_path]).each_with_index do |key, index|
+        source += " CROSS JOIN LATERAL #{elements_sql("#{node} -> #{conn.quote(key)}")} AS refs_inner#{index}(node)"
+        node = "refs_inner#{index}.node"
+      end
+
+      path = conn.quote("{#{definition[:ref_path].join(',')}}")
+      where = conditions.any? ? " WHERE #{conditions.join(' AND ')}" : ""
+      "SELECT #{node} #>> #{path} AS ref FROM #{source}#{where}"
+    end
+
+    # jsonb_array_elements raises on a non-array, and stored content is whatever
+    # the client sent, so anything else reads as "no elements".
+    def elements_sql(expression)
+      "jsonb_array_elements(CASE WHEN jsonb_typeof(#{expression}) = 'array' THEN #{expression} ELSE '[]'::jsonb END)"
     end
 
     # Every reference string the element's array holds in `content`.
     def refs_in(content, definition)
-      Array(content[definition[:jsonb_key]]).flat_map { |element| element_refs(element, definition) }
+      Array.wrap(content[definition[:jsonb_key]]).flat_map { |element| element_refs(element, definition) }
     end
 
     # The reference strings held by one element of the array: nothing when

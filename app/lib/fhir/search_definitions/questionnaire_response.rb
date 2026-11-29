@@ -9,7 +9,7 @@ module Fhir
         "identifier"    => { type: :identifier },
         # A canonical ("<url>|<version>"), not a Reference -- :uri, not :reference,
         # so it is never rewritten into "Questionnaire/{id}" and never chained.
-        "questionnaire" => { type: :uri, column: :questionnaire_canonical },
+        "questionnaire" => { type: :uri, column: :questionnaire_canonical, canonical: true },
         "status"        => { type: :token, column: :status },
         # Declaring subject as a single-valued Patient reference is what puts
         # QuestionnaireResponse in the patient compartment (see

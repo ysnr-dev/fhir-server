@@ -26,6 +26,11 @@ module Fhir
         "entry"      => { type: :reference, multiple: true, jsonb_key: "section",
                            nested_path: %w[entry], ref_path: %w[reference],
                            target_type: "Condition" },
+        # 標準外のローカル検索パラメータ。Composition.event[].detail[] は記録が文書化した
+        # 行為(回診記録が応えた依頼など)。entry と同じ配列の二重ネスト。
+        "event-detail" => { type: :reference, multiple: true, jsonb_key: "event",
+                             nested_path: %w[detail], ref_path: %w[reference],
+                             target_type: "ServiceRequest" },
         # 記録した診療科。オーダーの依頼科と同じローカル拡張(order-department)を引く。
         "department" => { type: :reference, multiple: true, jsonb_key: "extension",
                            ref_path: %w[valueReference reference], target_type: "Organization",

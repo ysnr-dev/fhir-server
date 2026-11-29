@@ -31,6 +31,7 @@ class FhirResourcesController < ApplicationController
     "everything" => "operation",
     "validate" => "operation",
     "distinct_dates" => "operation",
+    "count_by" => "operation",
     "next_identifier" => "operation",
     "lastn" => "operation"
   }.freeze
@@ -169,6 +170,14 @@ class FhirResourcesController < ApplicationController
     render_operation_result(result)
   end
 
+  # GET /{type}/$count-by -- 検索に当たったリソースを検索パラメータの値ごとに数える。
+  def count_by
+    result = Fhir::CountBy.call(
+      resource_type, request.query_string, context: access_context, handling: preferred_handling
+    )
+    render_operation_result(result)
+  end
+
   # GET /Observation/$lastn -- 項目(code)ごとの最新 N 件(max、既定 1)。検索条件は
   # 通常の検索パラメータと同じ。
   def lastn
@@ -210,12 +219,16 @@ class FhirResourcesController < ApplicationController
   # each edit: an item deleted since then no longer turns up in a search, but
   # its versions do here. Unlike plain search, an unsupported parameter is a 400
   # -- silently dropping it would widen the result to the whole type.
+  #
+  # `_deleted=true` (non-standard) keeps only the resources that are deleted
+  # NOW, with or without criteria: "which records in this range were deleted"
+  # without paging through the versions of everything that still exists.
   def type_history
     history_params = parse_history_params
     return if history_params.nil? # already rendered 400
 
     resource_ids = nil
-    if history_params.criteria?
+    if history_params.criteria? || history_params.deleted_only
       searcher = Fhir::Search.new(
         resource_type, Fhir::SearchParams.parse(history_params.criteria),
         context: access_context, include_deleted: true
@@ -228,7 +241,9 @@ class FhirResourcesController < ApplicationController
         )
       end
 
-      resource_ids = searcher.filtered_scope.select(:id)
+      scope = searcher.filtered_scope
+      scope = scope.where(deleted: true) if history_params.deleted_only
+      resource_ids = scope.select(:id)
     end
 
     page = Fhir::Repository.type_history(

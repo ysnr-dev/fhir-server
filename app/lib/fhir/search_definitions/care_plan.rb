@@ -38,7 +38,7 @@ module Fhir
                            ref_path: %w[reference], target_type: "Condition" },
         # 元にした定義。FHIR 上の PlanDefinition を指すなら canonical、FHIR の外の
         # 定義(このサーバーの外にあるパスマスタなど)を指すなら uri。
-        "instantiates-canonical" => { type: :uri, column: :instantiates_canonical },
+        "instantiates-canonical" => { type: :uri, column: :instantiates_canonical, canonical: true },
         "instantiates-uri"       => { type: :uri, column: :instantiates_uri }
       }.freeze
     end

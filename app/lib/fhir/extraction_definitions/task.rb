@@ -23,7 +23,8 @@ module Fhir
         authored_on: { path: "authoredOn", transform: :datetime },
         last_modified: { path: "lastModified", transform: :datetime },
         execution_period_start: { path: "executionPeriod.start", transform: :datetime },
-        execution_period_end: { path: "executionPeriod.end", transform: :datetime }
+        execution_period_end: { path: "executionPeriod.end", transform: :datetime },
+        restriction_period_end: { path: "restriction.period.end", transform: :datetime }
       }.freeze
 
       # groupIdentifier is an Identifier (0..1), not a coded element -- FHIR still

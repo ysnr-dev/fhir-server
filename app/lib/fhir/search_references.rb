@@ -82,7 +82,15 @@ module Fhir
         # _revinclude=Observation:derived-from を添えると、その回答から作られた値まで
         # 同じ応答で揃う。
         "derived-from" => { multiple: true, jsonb_key: "derivedFrom", ref_path: %w[reference],
-                             targets: %w[QuestionnaireResponse] }
+                             targets: %w[QuestionnaireResponse] },
+        "performer" => { multiple: true, jsonb_key: "performer", ref_path: %w[reference],
+                          targets: %w[Practitioner PractitionerRole Organization] },
+        # 機器を指す記録(点検など)。機器の検索に _revinclude=Observation:device /
+        # Observation:focus を添えると、その機器についての記録が同じ応答で揃う。
+        "device" => { multiple: true, object: true, jsonb_key: "device", ref_path: %w[reference],
+                       targets: %w[Device] },
+        "focus" => { multiple: true, jsonb_key: "focus", ref_path: %w[reference],
+                      targets: %w[Device Procedure] }
       },
       "Specimen" => {
         "subject" => { path: %w[subject reference], targets: %w[Patient], column: "subject_reference" },
@@ -155,7 +163,7 @@ module Fhir
                        targets: %w[ServiceRequest MedicationRequest Task Procedure
                                    MedicationAdministration Observation Condition Composition
                                    QuestionnaireResponse DiagnosticReport Specimen Encounter
-                                   AllergyIntolerance Appointment Patient Flag CarePlan Goal] },
+                                   AllergyIntolerance Appointment Patient Flag CarePlan Goal Device] },
         "patient" => { multiple: true, jsonb_key: "target", ref_path: %w[reference], targets: %w[Patient] },
         "agent" => { multiple: true, jsonb_key: "agent", ref_path: %w[who reference],
                       targets: %w[Practitioner PractitionerRole Organization Device RelatedPerson Patient] }
@@ -258,7 +266,12 @@ module Fhir
         # クリニカルパスのタスクは依頼を経ずに計画から直に実施されるので CarePlan も指す。
         "based-on" => { multiple: true, jsonb_key: "basedOn", ref_path: %w[reference],
                          targets: %w[ServiceRequest CarePlan] },
-        "part-of" => { multiple: true, jsonb_key: "partOf", ref_path: %w[reference], targets: %w[Procedure] }
+        "part-of" => { multiple: true, jsonb_key: "partOf", ref_path: %w[reference], targets: %w[Procedure] },
+        # 手技が扱った機器(留置した管)。_include で機器の中身が、機器の検索に
+        # _revinclude=Procedure:focal-device を添えると「それを入れた手技」が揃う
+        # (ロット・製品からの逆引き)。
+        "focal-device" => { multiple: true, jsonb_key: "focalDevice", ref_path: %w[manipulated reference],
+                             targets: %w[Device] }
       },
       "Immunization" => {
         "patient" => { path: %w[patient reference], targets: %w[Patient], column: "patient_reference" }
@@ -277,7 +290,16 @@ module Fhir
         "patient" => { alias: "subject" },
         "encounter" => { path: %w[encounter reference], targets: %w[Encounter], column: "encounter_reference" },
         "author" => { multiple: true, jsonb_key: "author", ref_path: %w[reference],
-                       targets: %w[Practitioner PractitionerRole Organization Device Patient RelatedPerson] }
+                       targets: %w[Practitioner PractitionerRole Organization Device Patient RelatedPerson] },
+        # section[].entry[] が指す記録。退院時サマリーの検索に _include=Composition:entry を
+        # 添えると、サマリーが挙げた病名などが同じ応答で揃う。
+        "entry" => { multiple: true, jsonb_key: "section", nested_path: %w[entry], ref_path: %w[reference],
+                      targets: %w[Condition Observation Procedure AllergyIntolerance MedicationRequest
+                                  MedicationStatement DiagnosticReport ServiceRequest CarePlan Goal] },
+        # event[].detail[] が指す行為。依頼の検索に _revinclude=Composition:event-detail を
+        # 添えると、その依頼に応えた記録(回診記録)が揃う。
+        "event-detail" => { multiple: true, jsonb_key: "event", nested_path: %w[detail], ref_path: %w[reference],
+                             targets: %w[ServiceRequest] }
       },
       # Questionnaire has no Reference elements, so it has no entry here.
       # QuestionnaireResponse.questionnaire is a canonical URL ("url" or

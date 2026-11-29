@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_000003) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -901,6 +901,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.index ["deleted"], name: "index_questionnaire_responses_on_deleted"
     t.index ["encounter_reference"], name: "index_questionnaire_responses_on_encounter_reference"
     t.index ["last_updated"], name: "index_questionnaire_responses_on_last_updated"
+    t.index ["questionnaire_canonical"], name: "index_questionnaire_responses_on_canonical_prefix", opclass: :text_pattern_ops
     t.index ["questionnaire_canonical"], name: "index_questionnaire_responses_on_questionnaire_canonical"
     t.index ["source_reference"], name: "index_questionnaire_responses_on_source_reference"
     t.index ["status"], name: "index_questionnaire_responses_on_status"
@@ -1141,6 +1142,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.datetime "execution_period_end"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "restriction_period_end"
     t.index ["authored_on"], name: "index_tasks_on_authored_on"
     t.index ["business_status"], name: "index_tasks_on_business_status"
     t.index ["code"], name: "index_tasks_on_code"
@@ -1160,6 +1162,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.index ["performer_type"], name: "index_tasks_on_performer_type"
     t.index ["priority"], name: "index_tasks_on_priority"
     t.index ["requester_reference"], name: "index_tasks_on_requester_reference"
+    t.index ["restriction_period_end"], name: "index_tasks_on_restriction_period_end"
     t.index ["status"], name: "index_tasks_on_status"
   end
 

@@ -121,7 +121,7 @@ flowchart TB
 | 領域 | 内容 |
 |---|---|
 | FHIR REST | 39 リソース（`Patient` / `Observation` / `MedicationRequest` / `ServiceRequest` / `Questionnaire` / `CarePlan` / `CareTeam` ほか）の CRUD、チェーン検索・`_has`・`_include` / `_revinclude[:iterate]`、`_history` / vread（条件付きの型レベル `_history` を含む）、条件付き操作、JSON Patch、`$validate`、`Patient/$everything`、Bundle（transaction / batch） |
-| 独自オペレーション | `$distinct-dates`（ある日付パラメータが取る値の集合。カルテの日付ナビ用）、`$next-identifier`（患者番号などの連番の払い出し） |
+| 独自オペレーション | `$distinct-dates`（ある日付パラメータが取る値の集合。カルテの日付ナビ用）、`$count-by`（検索結果を検索パラメータの値ごとに数える）、`$next-identifier`（患者番号などの連番の払い出し） |
 | 認証・認可 | SMART Backend Services（`client_credentials` / client assertion JWT）、SMART v2 スコープ、OpenID Connect（`id_token` / `fhirUser`）、standalone launch、EHR launch（起動文脈・`appContext`・`user/*` スコープ・CORS）、リフレッシュトークン、Token Introspection（RFC 7662）、revoke、JWKS、`.well-known/smart-configuration` |
 | Bulk Data | Bulk Data Access IG v2.0.0。`/$export`・`/Patient/$export`・`/Group/{id}/$export` と非同期ジョブ、status / download / cancel |
 | 運用・管理 | `/metadata`（CapabilityStatement）、`/up`（ヘルスチェック）、`AuditEvent`（サーバー生成・読み取り専用）、rack-attack のレート制限・一時 ban、管理 API（下記） |

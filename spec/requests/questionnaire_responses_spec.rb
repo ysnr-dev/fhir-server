@@ -119,14 +119,21 @@ RSpec.describe "QuestionnaireResponse", type: :request do
       expect(total).to eq(0)
     end
 
-    it "matches the questionnaire canonical exactly, version included" do
+    it "matches the questionnaire canonical by version, and every version when the value has none" do
       patient_id = create_patient
       post "/QuestionnaireResponse", params: valid_questionnaire_response_payload(subject_id: patient_id), as: :json
 
       get "/QuestionnaireResponse", params: { questionnaire: "http://example.org/Questionnaire/jaspehr-example|1.0.0" }
       expect(total).to eq(1)
 
+      get "/QuestionnaireResponse", params: { questionnaire: "http://example.org/Questionnaire/jaspehr-example|2.0.0" }
+      expect(total).to eq(0)
+
       get "/QuestionnaireResponse", params: { questionnaire: "http://example.org/Questionnaire/jaspehr-example" }
+      expect(total).to eq(1)
+
+      # 版なしの値は url の一致で、url の前方一致ではない。
+      get "/QuestionnaireResponse", params: { questionnaire: "http://example.org/Questionnaire/jaspehr" }
       expect(total).to eq(0)
     end
 

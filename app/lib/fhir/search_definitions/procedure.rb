@@ -24,7 +24,11 @@ module Fhir
         # (ハブ)にぶら下げる形。R4 では Observation / MedicationAdministration も
         # 参照できるが、束ねる側になるのは Procedure だけなので参照先を絞る。
         "part-of"    => { type: :reference, multiple: true, jsonb_key: "partOf",
-                           ref_path: %w[reference], target_type: "Procedure" }
+                           ref_path: %w[reference], target_type: "Procedure" },
+        # 標準外のローカル検索パラメータ。Procedure.focalDevice.manipulated は手技が
+        # 扱った機器(留置した管など)。機器から「それを入れた手技」を引くのに使う。
+        "focal-device" => { type: :reference, multiple: true, jsonb_key: "focalDevice",
+                             ref_path: %w[manipulated reference], target_type: "Device" }
       }.freeze
     end
   end

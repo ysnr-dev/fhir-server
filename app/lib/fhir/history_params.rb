@@ -14,9 +14,9 @@ module Fhir
     DEFAULT_COUNT = Search::DEFAULT_COUNT
     MAX_COUNT = Search::MAX_COUNT
 
-    OWN_NAMES = %w[_count _offset _since _format].freeze
+    OWN_NAMES = %w[_count _offset _since _deleted _format].freeze
 
-    attr_reader :count, :offset, :since, :criteria
+    attr_reader :count, :offset, :since, :criteria, :deleted_only
 
     def self.parse(query_string)
       new(Rack::Utils.parse_query(query_string.to_s), criteria: criteria_of(query_string))
@@ -36,6 +36,9 @@ module Fhir
       @count = clamp_count(params["_count"])
       @offset = clamp_offset(params["_offset"])
       @since = parse_since(params["_since"])
+      # 標準外。`_deleted=true` は「いま削除されているリソース」の版だけに絞る
+      # (型レベルの履歴で、削除した記録を探すため)。
+      @deleted_only = Array(params["_deleted"]).last == "true"
       @criteria = criteria
     end
 
@@ -49,6 +52,7 @@ module Fhir
       parts = []
       parts << criteria if criteria?
       parts << "_since=#{Rack::Utils.escape(since.utc.iso8601(3))}" if since
+      parts << "_deleted=true" if deleted_only
       parts << "_count=#{count}"
       parts << "_offset=#{offset}"
       parts.join("&")

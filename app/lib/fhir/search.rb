@@ -26,6 +26,10 @@ module Fhir
 
     STRING_MODIFIERS = %w[exact contains].freeze
 
+    # How many chain targets are still matched by jsonb containment (one OR
+    # term each) before the chain switches to a SQL join over the references.
+    CHAIN_CONTAINMENT_LIMIT = 50
+
     # :not is supported on token and uri params only (the spec defines it for
     # token; reference/date negation is not implemented). Comma values negate as
     # a set: `status:not=a,b` matches resources whose value is neither a nor b
@@ -159,6 +163,12 @@ module Fhir
       canonical && definitions[canonical]
     end
 
+    # The canonical PARAMS key a clause resolves to (resource_tokens.param_name is keyed
+    # by canonical name, so an alias like `patient` must map back to `subject`).
+    def canonical_name(name)
+      alias_index[name] || name
+    end
+
     private
 
     attr_reader :resource_type, :model, :search_param_defs, :search_params, :context, :chain_depth, :include_deleted,
@@ -174,12 +184,6 @@ module Fhir
       end
     end
 
-    # The canonical PARAMS key a clause resolves to (resource_tokens.param_name is keyed
-    # by canonical name, so an alias like `patient` must map back to `subject`).
-    def canonical_name(name)
-      alias_index[name] || name
-    end
-
     def supported_modifier?(definition, clause)
       modifier = clause.modifier
       return true if modifier.nil?
@@ -190,6 +194,7 @@ module Fhir
         STRING_MODIFIERS.include?(modifier) || text_modifier?(clause) || below_modifier?(definition, clause)
       when :string then STRING_MODIFIERS.include?(modifier)
       when :uri then URI_MODIFIERS.include?(modifier)
+      when :boolean then modifier == "not"
       when :identifier then IDENTIFIER_MODIFIERS.include?(modifier)
       when :reference then modifier == "identifier" && reference_element_path(definition).present?
       else false
@@ -311,14 +316,23 @@ module Fhir
         return scope.where(definition[:column] => inner_scope.select(Arel.sql("'#{target_type}/' || id")))
       end
 
-      # 0..* references live in jsonb, so containment needs concrete ref strings.
+      # 0..* references live in jsonb. A handful of targets is fastest as
+      # containment (GIN-indexed), which needs concrete ref strings; past that
+      # the OR list grows with the inner result (every prescription header of
+      # the hospital), so the references are unnested and joined in SQL instead.
       # An empty inner result must yield zero matches, not a lenient skip.
-      refs = inner_scope.pluck(:id).map { |id| "#{target_type}/#{id}" }
-      return scope.none if refs.empty?
+      ids = inner_scope.limit(CHAIN_CONTAINMENT_LIMIT + 1).pluck(:id)
+      return scope.none if ids.empty?
 
-      where_or(scope, refs.map do |ref|
-        ["content @> ?", [JsonbReference.containment(definition, ref)]]
-      end)
+      if ids.size <= CHAIN_CONTAINMENT_LIMIT
+        return where_or(scope, ids.map do |id|
+          ["content @> ?", [JsonbReference.containment(definition, "#{target_type}/#{id}")]]
+        end)
+      end
+
+      refs = JsonbReference.refs_sql(definition, "#{model.quoted_table_name}.content")
+      targets = inner_scope.select(Arel.sql("'#{target_type}/' || id")).to_sql
+      scope.where("EXISTS (SELECT 1 FROM (#{refs}) AS chain_refs WHERE chain_refs.ref IN (#{targets}))")
     end
 
     def has_fragment(scope, ref_definition, inner)
@@ -332,14 +346,13 @@ module Fhir
         )
       end
 
-      # Multi-valued source references: extract refs in Ruby, mirroring
-      # IncludeResolver#collect_forward_refs.
-      prefix = "#{resource_type}/"
-      ids = inner_scope.pluck(:content)
-                       .flat_map { |content| JsonbReference.refs_in(content, ref_definition) }
-                       .filter_map { |ref| ref.delete_prefix(prefix) if ref.is_a?(String) && ref.start_with?(prefix) }
-
-      scope.where(id: ids.uniq)
+      # Multi-valued source references: unnest them in SQL (the twin of
+      # IncludeResolver#collect_forward_refs) so the source rows never leave
+      # the database.
+      source = inner_scope.unscope(:select)
+      refs = JsonbReference.refs_sql(ref_definition, "#{source.model.quoted_table_name}.content")
+      referenced = source.joins("CROSS JOIN LATERAL (#{refs}) AS has_refs").select(Arel.sql("has_refs.ref")).to_sql
+      scope.where("'#{resource_type}/' || #{model.table_name}.id IN (#{referenced})")
     end
 
     # --- :missing -------------------------------------------------------------
@@ -428,7 +441,7 @@ module Fhir
       when :reference then reference_fragment(scope, definition, clause)
       when :identifier then identifier_fragment(scope, clause)
       when :token_or_text then token_or_text_fragment(scope, definition, clause)
-      when :uri then uri_fragment(scope, definition[:column], clause)
+      when :uri then uri_fragment(scope, definition, clause)
       when :quantity then quantity_fragment(scope, definition, clause)
       when :composite then composite_fragment(scope, definition, clause)
       else raise ArgumentError, "Unknown search param type: #{definition[:type]}"
@@ -444,14 +457,34 @@ module Fhir
     # what's stored. :not negates the same exact comparison. The :above / :below
     # modifiers are not implemented, so such a clause is rejected by
     # #supported_modifier? before reaching here.
-    def uri_fragment(scope, column, clause)
+    #
+    # A canonical reference (canonical: true -- QuestionnaireResponse.questionnaire)
+    # follows the spec's rule for canonicals instead: a value WITHOUT a version
+    # matches every version of that url ("url" and "url|1.0.0" alike), a value
+    # with one stays exact.
+    def uri_fragment(scope, definition, clause)
+      column = definition[:column]
       return scope if clause.values.empty?
+      return canonical_fragment(scope, column, clause) if definition[:canonical]
       return scope.where(column => clause.values) unless clause.modifier == "not"
 
       # NOT IN alone would also drop NULL rows (NULL <> x is NULL); :not must
       # keep resources that have no value.
       attribute = model.arel_table[column]
       scope.where(attribute.eq(nil).or(attribute.not_in(clause.values)))
+    end
+
+    def canonical_fragment(scope, column, clause)
+      qualified = "#{model.quoted_table_name}.#{model.connection.quote_column_name(column)}"
+      fragments = clause.values.map do |value|
+        next ["#{qualified} = ?", [value]] if value.include?("|")
+
+        ["(#{qualified} = ? OR #{qualified} LIKE ?)", [value, "#{like_escape(value)}|%"]]
+      end
+      return where_or(scope, fragments) unless clause.modifier == "not"
+
+      sql = fragments.map(&:first).join(" OR ")
+      scope.where("#{qualified} IS NULL OR NOT (#{sql})", *fragments.flat_map(&:last))
     end
 
     # --- :string -----------------------------------------------------------
@@ -679,9 +712,14 @@ module Fhir
 
     # --- :boolean --------------------------------------------------------------
 
+    # :not keeps the resources that have no value at all (active:not=false is
+    # "true or unset"), like :not on a token.
     def boolean_fragment(scope, column, clause)
       values = clause.values.map { |v| ActiveModel::Type::Boolean.new.cast(v) }
-      scope.where(column => values)
+      return scope.where(column => values) unless clause.modifier == "not"
+
+      attribute = model.arel_table[column]
+      scope.where(attribute.eq(nil).or(attribute.not_in(values)))
     end
 
     # --- :reference --------------------------------------------------------------

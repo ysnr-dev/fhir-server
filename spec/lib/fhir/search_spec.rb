@@ -315,11 +315,13 @@ end
         expect(result.records.map(&:url)).to eq(["http://example.org/Questionnaire/other"])
       end
 
-      it "compares the whole canonical, |version included" do
+      it "negates a canonical per version, and every version when the value has none" do
         create("QuestionnaireResponse", { "questionnaire" => "#{first_url}|1.0.0" })
 
         expect(search("QuestionnaireResponse", { "questionnaire:not" => "#{first_url}|1.0.0" }).total).to eq(0)
-        expect(search("QuestionnaireResponse", { "questionnaire:not" => first_url }).total).to eq(1)
+        expect(search("QuestionnaireResponse", { "questionnaire:not" => "#{first_url}|2.0.0" }).total).to eq(1)
+        expect(search("QuestionnaireResponse", { "questionnaire:not" => first_url }).total).to eq(0)
+        expect(search("QuestionnaireResponse", { "questionnaire:not" => extended_url }).total).to eq(1)
       end
 
       it "leaves other modifiers unsupported" do

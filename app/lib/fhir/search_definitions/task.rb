@@ -37,7 +37,11 @@ module Fhir
         "modified"         => { type: :datetime, column: :last_modified },
         # Task.executionPeriod。eq は期間の包含(重なりではない)。
         "period"           => { type: :datetime, column: :execution_period_start,
-                                 end_column: :execution_period_end }
+                                 end_column: :execution_period_end },
+        # 標準外のローカル検索パラメータ。Task.restriction.period.end は「いつまでに
+        # 済ませるか」(期限)。`due=lt<今日>&_summary=count` で期限超過を数え、
+        # `_sort=due` で期限順に並べる。
+        "due"              => { type: :datetime, column: :restriction_period_end }
       }.freeze
     end
   end

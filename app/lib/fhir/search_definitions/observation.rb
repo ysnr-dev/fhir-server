@@ -50,6 +50,17 @@ module Fhir
         # R4 の参照先は多いが、抽出元として書かれるのは回答だけなので絞る。
         "derived-from" => { type: :reference, multiple: true, jsonb_key: "derivedFrom",
                              ref_path: %w[reference], target_type: "QuestionnaireResponse" },
+        # Observation.performer(R4 標準)。素の id は Practitioner とみなす。
+        "performer"  => { type: :reference, multiple: true, jsonb_key: "performer",
+                           ref_path: %w[reference], target_type: "Practitioner" },
+        # Observation.device(R4 標準、0..1)。抽出列を持たないので content の
+        # オブジェクトを包含で引く(object: true)。
+        "device"     => { type: :reference, multiple: true, object: true, jsonb_key: "device",
+                           ref_path: %w[reference], target_type: "Device" },
+        # Observation.focus(R4 標準)。参照先は Any なので、型付きの参照で引く。
+        # 素の id は Device とみなす(機器の点検記録が機器を指す使い方)。
+        "focus"      => { type: :reference, multiple: true, jsonb_key: "focus",
+                           ref_path: %w[reference], target_type: "Device" },
         # 標準外のローカル検索パラメータ。base に対象疾患を表す要素が無いので
         # ルート直下の拡張を引く(extension[] は他の拡張と配列を共有するので url も
         # 一致条件に入れる)。診療記録は標準の Composition:entry で引けるため、
