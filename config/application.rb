@@ -1,6 +1,18 @@
 require_relative "boot"
 
-require "rails/all"
+require "rails"
+# Action Cable は使わないので読み込まない(/cable を開けない)。
+%w[
+  active_record/railtie
+  active_storage/engine
+  action_controller/railtie
+  action_view/railtie
+  action_mailer/railtie
+  active_job/railtie
+  action_mailbox/engine
+  action_text/engine
+  rails/test_unit/railtie
+].each { |railtie| require railtie }
 # ミドルウェアはautoload前に登録されるため明示require(lib/ はautoload対象外)
 require_relative "../lib/middleware/request_size_limiter"
 
