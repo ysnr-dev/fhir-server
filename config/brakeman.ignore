@@ -3,6 +3,29 @@
     {
       "warning_type": "SQL Injection",
       "warning_code": 0,
+      "fingerprint": "06eb84df1fae8020cd43c06f8bfa8f70ea7e75b60400a032269db0c2b27f7fe2",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/lib/fhir/search.rb",
+      "line": 355,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "scope.where(\"'#{resource_type}/' || #{model.table_name}.id IN (#{inner.filtered_scope.unscope(:select).joins(\"CROSS JOIN LATERAL (#{JsonbReference.refs_sql(ref_definition, \"#{inner.filtered_scope.unscope(:select).model.quoted_table_name}.content\")}) AS has_refs\").select(Arel.sql(\"has_refs.ref\")).to_sql})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Fhir::Search",
+        "method": "has_fragment"
+      },
+      "user_input": "resource_type",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "False positive: resource_type is the registered endpoint type, the _has source type is checked against ResourceRegistry, and refs_sql quotes every jsonb key and path; client values reach the inner query only as bound parameters."
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
       "fingerprint": "4034038f6b25e4eb6c08f1bcb16daeef2ccdb34ab65597fe05af2e5329c46d72",
       "check_name": "SQL",
       "message": "Possible SQL injection",
@@ -22,6 +45,29 @@
         89
       ],
       "note": "False positive: resource_type/table_name/column come from the static Fhir::ResourceRegistry and search definitions (allowlisted identifiers), never from user input. User-supplied values are always bound parameters."
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "47845bf7516680396d2d94604635b23658fa9b0a95b897192ee62304fb37e74a",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/lib/fhir/search.rb",
+      "line": 354,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "inner.filtered_scope.unscope(:select).joins(\"CROSS JOIN LATERAL (#{JsonbReference.refs_sql(ref_definition, \"#{inner.filtered_scope.unscope(:select).model.quoted_table_name}.content\")}) AS has_refs\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Fhir::Search",
+        "method": "has_fragment"
+      },
+      "user_input": "JsonbReference.refs_sql(ref_definition, \"#{inner.filtered_scope.unscope(:select).model.quoted_table_name}.content\")",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "False positive: resource_type is the registered endpoint type, the _has source type is checked against ResourceRegistry, and refs_sql quotes every jsonb key and path; client values reach the inner query only as bound parameters."
     },
     {
       "warning_type": "SQL Injection",
@@ -49,6 +95,29 @@
     {
       "warning_type": "SQL Injection",
       "warning_code": 0,
+      "fingerprint": "836b487a9912a7261127bf46c48ab61f20a035e42fe77b70ff0542fe6fc2d176",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/lib/fhir/search.rb",
+      "line": 335,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "scope.where(\"EXISTS (SELECT 1 FROM (#{JsonbReference.refs_sql(definition, \"#{model.quoted_table_name}.content\")}) AS chain_refs WHERE chain_refs.ref IN (#{inner.filtered_scope.select(Arel.sql(\"'#{definition[:target_type]}/' || id\")).to_sql}))\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Fhir::Search",
+        "method": "chain_fragment"
+      },
+      "user_input": "JsonbReference.refs_sql(definition, \"#{model.quoted_table_name}.content\")",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "False positive: target_type comes from the static search-definition registry, and refs_sql quotes every jsonb key and path; client values reach the inner query only as bound parameters."
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
       "fingerprint": "c6375d966ed1513b5a65a13bbb86860ddcb214a1b27f1b2452c9d9f4213ff427",
       "check_name": "SQL",
       "message": "Possible SQL injection",
@@ -68,6 +137,29 @@
         89
       ],
       "note": "False positive: column names come from static search definitions, never from user input."
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "ccdbb238585546c4640f300c63b0d76551d87cc9ccc334182b3d5409fcc3f2e0",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/lib/fhir/search.rb",
+      "line": 487,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "scope.where(\"#{\"#{model.quoted_table_name}.#{model.connection.quote_column_name(column)}\"} IS NULL OR NOT (#{clause.values.map do\n if value.include?(\"|\") then\n  next [\"#{\"#{model.quoted_table_name}.#{model.connection.quote_column_name(column)}\"} = ?\", [value]]\nend\n[\"(#{\"#{model.quoted_table_name}.#{model.connection.quote_column_name(column)}\"} = ? OR #{\"#{model.quoted_table_name}.#{model.connection.quote_column_name(column)}\"} LIKE ?)\", [value, \"#{like_escape(value)}|%\"]]\n end.map(&:first).join(\" OR \")})\", *clause.values.map do\n if value.include?(\"|\") then\n  next [\"#{\"#{model.quoted_table_name}.#{model.connection.quote_column_name(column)}\"} = ?\", [value]]\nend\n[\"(#{\"#{model.quoted_table_name}.#{model.connection.quote_column_name(column)}\"} = ? OR #{\"#{model.quoted_table_name}.#{model.connection.quote_column_name(column)}\"} LIKE ?)\", [value, \"#{like_escape(value)}|%\"]]\n end.flat_map(&:last))",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Fhir::Search",
+        "method": "canonical_fragment"
+      },
+      "user_input": "clause.values.map do\n if value.include?(\"|\") then\n  next [\"#{\"#{model.quoted_table_name}.#{model.connection.quote_column_name(column)}\"} = ?\", [value]]\nend\n[\"(#{\"#{model.quoted_table_name}.#{model.connection.quote_column_name(column)}\"} = ? OR #{\"#{model.quoted_table_name}.#{model.connection.quote_column_name(column)}\"} LIKE ?)\", [value, \"#{like_escape(value)}|%\"]]\n end.map(&:first).join(\" OR \")",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "False positive: the column name comes from static search definitions and is quoted with quote_column_name; client values are passed only as bound parameters."
     },
     {
       "warning_type": "SQL Injection",
