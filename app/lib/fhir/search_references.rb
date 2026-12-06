@@ -163,7 +163,8 @@ module Fhir
                        targets: %w[ServiceRequest MedicationRequest Task Procedure
                                    MedicationAdministration Observation Condition Composition
                                    QuestionnaireResponse DiagnosticReport Specimen Encounter
-                                   AllergyIntolerance Appointment Patient Flag CarePlan Goal Device] },
+                                   AllergyIntolerance Appointment Patient Flag CarePlan Goal Device
+                                   Immunization] },
         "patient" => { multiple: true, jsonb_key: "target", ref_path: %w[reference], targets: %w[Patient] },
         "agent" => { multiple: true, jsonb_key: "agent", ref_path: %w[who reference],
                       targets: %w[Practitioner PractitionerRole Organization Device RelatedPerson Patient] }

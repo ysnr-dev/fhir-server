@@ -130,6 +130,17 @@ RSpec.describe "Provenances", type: :request do
       expect(entry_ids("match")).to eq([id])
     end
 
+    # 予防接種の記録の削除にも来歴(誰が・なぜ)を添えるので、接種記録から辿れること。
+    it "finds provenance by an Immunization target" do
+      author = create_practitioner
+      id = create_provenance(target_reference: "Immunization/im1", author_id: author)
+      create_provenance(target_reference: "Immunization/im2", author_id: author)
+
+      get "/Provenance", params: { target: "Immunization/im1" }
+
+      expect(entry_ids("match")).to eq([id])
+    end
+
     it "finds provenance by agent" do
       author = create_practitioner
       other = create_practitioner
