@@ -4,8 +4,10 @@ module Fhir
       # deviceName is 0..* backbone elements each carrying a `name`; they are
       # flattened into one space-joined column so the "device-name" search can
       # match any of them (the same shape as Patient.name_text).
-      # udiCarrier is deliberately not extracted: it is 0..* and its searchable
-      # values sit under the repeating element, which a dot path cannot fan out over.
+      # udiCarrier is 0..*, but one Device record stands for one physical unit and
+      # carries one UDI, so only the first carrier's DI is indexed (udi-di).
+      # lotNumber / serialNumber back the local lot-number / serial-number searches
+      # used to find the patients who received a recalled lot.
       FIELDS = {
         status: { path: "status" },
         type_code: { path: "type", transform: :coding_code },
@@ -15,7 +17,10 @@ module Fhir
         manufacturer: { path: "manufacturer" },
         model_number: { path: "modelNumber" },
         device_name_text: { path: "deviceName", transform: :name_list_text },
-        url: { path: "url" }
+        url: { path: "url" },
+        udi_di: { path: "udiCarrier", transform: :first_element_value, with: "deviceIdentifier" },
+        lot_number: { path: "lotNumber" },
+        serial_number: { path: "serialNumber" }
       }.freeze
 
       TOKENS = {

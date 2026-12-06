@@ -137,6 +137,12 @@ module Fhir
       Array(values).first
     end
 
+    # `key` of the first element of a 0..* backbone array, e.g. Device.udiCarrier[0].deviceIdentifier.
+    def first_element_value(elements, key)
+      first = Array(elements).first
+      first.is_a?(Hash) ? first[key] : nil
+    end
+
     # First reference of a 0..* array of References, e.g. CareTeam.managingOrganization.
     def first_reference(references)
       Array(references).first&.dig("reference")

@@ -14,7 +14,12 @@ module Fhir
         "manufacturer" => { type: :string, column: :manufacturer },
         "model"        => { type: :string, column: :model_number },
         "device-name"  => { type: :string, column: :device_name_text, word_boundary: true },
-        "url"          => { type: :uri, column: :url }
+        "url"          => { type: :uri, column: :url },
+        # R4 standard (string): the GTIN of the first udiCarrier.
+        "udi-di"       => { type: :string, column: :udi_di },
+        # Local: no R4 search parameter exists for Device.lotNumber / serialNumber.
+        "lot-number"   => { type: :string, column: :lot_number },
+        "serial-number" => { type: :string, column: :serial_number }
       }.freeze
     end
   end

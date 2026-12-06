@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_06_000002) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -321,17 +321,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_000002) do
     t.string "url"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "udi_di"
+    t.string "lot_number"
+    t.string "serial_number"
     t.index ["content"], name: "index_devices_on_content", using: :gin
     t.index ["deleted"], name: "index_devices_on_deleted"
     t.index ["device_name_text"], name: "index_devices_on_device_name_text"
     t.index ["last_updated"], name: "index_devices_on_last_updated"
     t.index ["location_reference"], name: "index_devices_on_location_reference"
+    t.index ["lot_number"], name: "index_devices_on_lot_number"
     t.index ["manufacturer"], name: "index_devices_on_manufacturer"
     t.index ["model_number"], name: "index_devices_on_model_number"
     t.index ["owner_reference"], name: "index_devices_on_owner_reference"
     t.index ["patient_reference"], name: "index_devices_on_patient_reference"
+    t.index ["serial_number"], name: "index_devices_on_serial_number"
     t.index ["status"], name: "index_devices_on_status"
     t.index ["type_code"], name: "index_devices_on_type_code"
+    t.index ["udi_di"], name: "index_devices_on_udi_di"
     t.index ["url"], name: "index_devices_on_url"
   end
 

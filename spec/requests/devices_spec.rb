@@ -141,6 +141,44 @@ RSpec.describe "Devices", type: :request do
       expect(JSON.parse(response.body)["total"]).to eq(1)
     end
 
+    it "finds by udi-di, lot-number and serial-number" do
+      create_device(
+        udiCarrier: [{ deviceIdentifier: "04912345678904", issuer: "http://hl7.org/fhir/NamingSystem/gs1-di" }],
+        lotNumber: "LOT-2607A",
+        serialNumber: "SN0001"
+      )
+      create_device(lotNumber: "LOT-9999")
+
+      get "/Device", params: { "udi-di" => "04912345678904" }
+      expect(JSON.parse(response.body)["total"]).to eq(1)
+
+      get "/Device", params: { "lot-number:exact" => "LOT-2607A" }
+      expect(JSON.parse(response.body)["total"]).to eq(1)
+
+      get "/Device", params: { "lot-number" => "LOT" }
+      expect(JSON.parse(response.body)["total"]).to eq(2)
+
+      get "/Device", params: { "udi-di" => "04912345678904", "serial-number" => "SN0002" }
+      expect(JSON.parse(response.body)["total"]).to eq(0)
+    end
+
+    it "includes the implanting Procedure via _revinclude=Procedure:focal-device" do
+      patient_id = create_patient
+      device_id = create_device(patient_id: patient_id, lotNumber: "LOT-2607A")
+      post "/Procedure", params: {
+        resourceType: "Procedure",
+        status: "in-progress",
+        subject: { reference: "Patient/#{patient_id}" },
+        focalDevice: [{ manipulated: { reference: "Device/#{device_id}" } }]
+      }, as: :json
+      expect(response).to have_http_status(:created)
+
+      get "/Device", params: { "lot-number:exact" => "LOT-2607A", _revinclude: "Procedure:focal-device", _include: "Device:patient" }
+
+      types = JSON.parse(response.body)["entry"].map { |entry| entry["resource"]["resourceType"] }
+      expect(types).to contain_exactly("Device", "Procedure", "Patient")
+    end
+
     it "includes the referenced Patient via Device:patient" do
       patient_id = create_patient
       id = create_device(patient_id: patient_id)
