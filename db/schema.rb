@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_06_000001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_06_000002) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -534,10 +534,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_000001) do
     t.string "lot_number"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.date "next_dose_date"
     t.index ["content"], name: "index_immunizations_on_content", using: :gin
     t.index ["deleted"], name: "index_immunizations_on_deleted"
     t.index ["last_updated"], name: "index_immunizations_on_last_updated"
     t.index ["lot_number"], name: "index_immunizations_on_lot_number"
+    t.index ["next_dose_date"], name: "index_immunizations_on_next_dose_date"
     t.index ["occurrence_time"], name: "index_immunizations_on_occurrence_time"
     t.index ["patient_reference"], name: "index_immunizations_on_patient_reference"
     t.index ["status"], name: "index_immunizations_on_status"

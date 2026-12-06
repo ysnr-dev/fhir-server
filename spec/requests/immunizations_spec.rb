@@ -63,6 +63,33 @@ RSpec.describe "Immunizations", type: :request do
     end
   end
 
+  describe "GET /Immunization?next-dose-date=" do
+    NEXT_DOSE_URL = "http://jpfhir.jp/fhir/core/Extension/StructureDefinition/JP_Immunization_DueDateOfNextDose".freeze
+
+    def create_with_next_dose(patient_id, date)
+      payload = valid_immunization_payload(patient_id: patient_id)
+      payload["extension"] = [{ "url" => NEXT_DOSE_URL, "valueDate" => date }] if date
+      post "/Immunization", params: payload, as: :json
+      JSON.parse(response.body)["id"]
+    end
+
+    # 次回接種予定を過ぎた記録を患者をまたいで引く(予定の無い記録は当たらない)。
+    it "filters and sorts by the next dose date" do
+      patient_id = create_patient
+      overdue = create_with_next_dose(patient_id, "2026-10-01")
+      older = create_with_next_dose(patient_id, "2026-06-01")
+      create_with_next_dose(patient_id, "2027-03-01")
+      create_with_next_dose(patient_id, nil)
+
+      get "/Immunization", params: { "next-dose-date" => "le2026-12-06", "_sort" => "next-dose-date" },
+                           headers: { "Prefer" => "handling=strict" }
+
+      expect(response).to have_http_status(:ok)
+      ids = JSON.parse(response.body)["entry"].map { |e| e["resource"]["id"] }
+      expect(ids).to eq([older, overdue])
+    end
+  end
+
   describe "PUT and DELETE" do
     it "updates and then deletes" do
       patient_id = create_patient

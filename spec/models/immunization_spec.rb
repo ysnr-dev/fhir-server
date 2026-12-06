@@ -17,7 +17,11 @@ RSpec.describe Immunization do
         "vaccineCode" => { "coding" => [{ "code" => "49281-0215-88", "display" => "COVID-19 vaccine" }] },
         "patient" => { "reference" => "Patient/abc123" },
         "occurrenceDateTime" => "2026-07-19T10:00:00+09:00",
-        "lotNumber" => "LOT-123"
+        "lotNumber" => "LOT-123",
+        "extension" => [{
+          "url" => "http://jpfhir.jp/fhir/core/Extension/StructureDefinition/JP_Immunization_DueDateOfNextDose",
+          "valueDate" => "2027-07-19"
+        }]
       )
 
       immunization.sync_search_fields!
@@ -28,6 +32,7 @@ RSpec.describe Immunization do
       expect(immunization.patient_reference).to eq("Patient/abc123")
       expect(immunization.occurrence_time).to eq(Time.iso8601("2026-07-19T10:00:00+09:00"))
       expect(immunization.lot_number).to eq("LOT-123")
+      expect(immunization.next_dose_date).to eq(Date.new(2027, 7, 19))
     end
 
     it "is nil-safe when fields are absent" do

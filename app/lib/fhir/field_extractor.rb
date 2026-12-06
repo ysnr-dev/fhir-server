@@ -103,6 +103,14 @@ module Fhir
       extension && extension["valueString"].presence
     end
 
+    # Root-level extension carrying a valueDate (possibly partial), as a Date.
+    def extension_date(extensions, urls)
+      extension = Array(extensions).find do |element|
+        element.is_a?(Hash) && urls.include?(element["url"])
+      end
+      extension && partial_date(extension["valueDate"])
+    end
+
     # First coding's code of a single (0..1) CodeableConcept, e.g.
     # medicationCodeableConcept: { coding: [{ code: "..." }] }.
     def coding_code(concept)
