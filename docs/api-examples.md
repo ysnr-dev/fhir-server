@@ -122,6 +122,7 @@ API からは読み取り専用です。認証有効時、監査ログの参照�
 | `code-value-quantity` | composite | `code` と `valueQuantity` の組 |
 | `component-code-value-quantity` | composite | **同じ component 要素**の `code` と `valueQuantity` の組 |
 | `combo-code-value-quantity` | composite | 上の 2 つのどちらか |
+| `value-concept` | token | `valueCodeableConcept`(コード化された値。輸血副作用の「あり」など) |
 
 ```bash
 # HbA1c が 8 以上、または ヘモグロビンが 10 未満

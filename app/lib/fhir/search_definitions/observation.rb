@@ -20,6 +20,8 @@ module Fhir
         # 数値の測定値(valueQuantity.value)。データ抽出の「HbA1c 8 以上」のような条件に使う。
         # component の値(血圧など)は component-value-quantity / combo-value-quantity で引く。
         "value-quantity" => { type: :quantity, column: :value_quantity, value_key: "valueQuantity" },
+        # コード化された測定値(valueCodeableConcept)。輸血副作用の「なし / あり」のような区分の値で引く。
+        "value-concept"  => { type: :token },
         # component[] のコードと値(血圧の収縮期・拡張期など)。combo-* は「リソース直下か
         # component のどちらか」。
         "component-code" => { type: :token },

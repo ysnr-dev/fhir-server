@@ -139,6 +139,26 @@ RSpec.describe "Search modifiers and composite parameters", type: :request do
         .to contain_exactly(low, bp)
     end
 
+    it "finds a coded value by value-concept" do
+      patient = create_patient
+      reaction = "http://example.org/reaction"
+      coded = lambda do |code|
+        payload = valid_observation_payload(subject_id: patient).except("valueQuantity").merge(
+          "valueCodeableConcept" => { "coding" => [{ "system" => reaction, "code" => code }] }
+        )
+        post "/Observation", params: payload, as: :json
+        expect(response).to have_http_status(:created), response.body
+        JSON.parse(response.body)["id"]
+      end
+      present = coded.call("present")
+      none = coded.call("none")
+      quantity = create_observation(patient)
+
+      expect(search("/Observation", "value-concept" => "#{reaction}|present")).to eq([present])
+      expect(search("/Observation", "value-concept" => "present,none")).to contain_exactly(present, none)
+      expect(search("/Observation", "value-concept:missing" => "true")).to eq([quantity])
+    end
+
     it "rejects :missing and _sort on a composite under strict handling" do
       get "/Observation", params: { "code-value-quantity:missing" => "true" }, headers: strict
       expect(response).to have_http_status(:bad_request)
