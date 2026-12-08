@@ -22,6 +22,9 @@ module Fhir
         "value-quantity" => { type: :quantity, column: :value_quantity, value_key: "valueQuantity" },
         # コード化された測定値(valueCodeableConcept)。輸血副作用の「なし / あり」のような区分の値で引く。
         "value-concept"  => { type: :token },
+        # 標準外のローカル検索パラメータ。判定(interpretation。基準値外の H / L、薬剤感受性の S / I / R)で引く。
+        # 「感受性でなかった結果」「異常と判定された結果」だけを読むのに使う。
+        "interpretation" => { type: :token },
         # component[] のコードと値(血圧の収縮期・拡張期など)。combo-* は「リソース直下か
         # component のどちらか」。
         "component-code" => { type: :token },

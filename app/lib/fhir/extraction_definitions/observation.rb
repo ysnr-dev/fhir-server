@@ -21,6 +21,7 @@ module Fhir
         "category" => { path: "category", kind: :codeable_concept_list },
         "code"     => { path: "code", kind: :codeable_concept },
         "value-concept" => { path: "valueCodeableConcept", kind: :codeable_concept },
+        "interpretation" => { path: "interpretation", kind: :codeable_concept_list },
         "component-code" => { path: "component.code", kind: :codeable_concept_list },
         "combo-code" => [
           { path: "code", kind: :codeable_concept },

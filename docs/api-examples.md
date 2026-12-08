@@ -123,6 +123,7 @@ API からは読み取り専用です。認証有効時、監査ログの参照�
 | `component-code-value-quantity` | composite | **同じ component 要素**の `code` と `valueQuantity` の組 |
 | `combo-code-value-quantity` | composite | 上の 2 つのどちらか |
 | `value-concept` | token | `valueCodeableConcept`(コード化された値。輸血副作用の「あり」など) |
+| `interpretation` | token | `interpretation[]`(判定。基準値外の H / L、薬剤感受性の S / I / R。標準外) |
 
 ```bash
 # HbA1c が 8 以上、または ヘモグロビンが 10 未満

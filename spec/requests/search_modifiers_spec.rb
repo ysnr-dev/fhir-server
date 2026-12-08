@@ -159,6 +159,28 @@ RSpec.describe "Search modifiers and composite parameters", type: :request do
       expect(search("/Observation", "value-concept:missing" => "true")).to eq([quantity])
     end
 
+    it "finds a flagged result by interpretation" do
+      patient = create_patient
+      v3 = "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation"
+      flagged = lambda do |code|
+        payload = valid_observation_payload(subject_id: patient).merge(
+          "interpretation" => [{ "coding" => [{ "system" => v3, "code" => code }] }]
+        )
+        post "/Observation", params: payload, as: :json
+        expect(response).to have_http_status(:created), response.body
+        JSON.parse(response.body)["id"]
+      end
+      resistant = flagged.call("R")
+      intermediate = flagged.call("I")
+      susceptible = flagged.call("S")
+      unflagged = create_observation(patient)
+
+      expect(search("/Observation", "interpretation" => "#{v3}|R")).to eq([resistant])
+      expect(search("/Observation", "interpretation" => "I,R")).to contain_exactly(resistant, intermediate)
+      expect(search("/Observation", "interpretation:not" => "S")).to contain_exactly(resistant, intermediate, unflagged)
+      expect(search("/Observation", "interpretation:missing" => "true")).to eq([unflagged])
+    end
+
     it "rejects :missing and _sort on a composite under strict handling" do
       get "/Observation", params: { "code-value-quantity:missing" => "true" }, headers: strict
       expect(response).to have_http_status(:bad_request)
