@@ -21,7 +21,8 @@ module Fhir
       TOKENS = {
         "status"   => { path: "status", kind: :code },
         "category" => { path: "category", kind: :codeable_concept },
-        "code"     => { path: "code", kind: :codeable_concept }
+        "code"     => { path: "code", kind: :codeable_concept },
+        "outcome"  => { path: "outcome", kind: :codeable_concept }
       }.freeze
     end
   end

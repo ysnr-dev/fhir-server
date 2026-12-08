@@ -370,6 +370,9 @@ curl -s "http://localhost:3000/ServiceRequest?patient={patientId}&order-period=g
 開始 = 終了の点、`performedPeriod`（手術）は開始・終了（終了が無ければ進行中）です。
 意味論は `Encounter.date` と同じで、`date=2026-08-28` は包含（日をまたぐ手術はどちらの日にも含まれない）、
 その日に掛かる手術は `date=ge2026-08-28&date=le2026-08-28` で引きます。`_sort=date` は開始で並びます。
+終わった日で絞るときは `date=ge2026-08-01&date=eb2026-09-01`(8 月中に終わったもの)を使います。
+
+`outcome`(token、独自)は `Procedure.outcome` のコードを引きます。植込み機器の取り出しの区分(不具合など)に使います。
 
 ---
 

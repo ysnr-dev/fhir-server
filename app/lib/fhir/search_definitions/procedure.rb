@@ -25,6 +25,9 @@ module Fhir
         # 参照できるが、束ねる側になるのは Procedure だけなので参照先を絞る。
         "part-of"    => { type: :reference, multiple: true, jsonb_key: "partOf",
                            ref_path: %w[reference], target_type: "Procedure" },
+        # 標準外のローカル検索パラメータ。手技の結果のコード(Procedure.outcome)。植込み機器の
+        # 取り出しの区分(不具合など)で横断して引くのに使う。
+        "outcome"    => { type: :token },
         # 標準外のローカル検索パラメータ。Procedure.focalDevice.manipulated は手技が
         # 扱った機器(留置した管など)。機器から「それを入れた手技」を引くのに使う。
         "focal-device" => { type: :reference, multiple: true, jsonb_key: "focalDevice",

@@ -277,6 +277,30 @@ RSpec.describe "Procedures", type: :request do
       expect(ids_of(response.body)).to eq([ongoing, overnight, surgery])
     end
 
+    it "finds procedures that ended within a range by outcome (ge + eb)" do
+      subject_id = create_patient
+      removal = "http://example.org/removal"
+      removed = lambda do |code, ended|
+        create_procedure(subject_id,
+                         "performedPeriod" => { "start" => "2026-01-10T09:00:00+09:00", "end" => ended },
+                         "outcome" => { "coding" => [{ "system" => removal, "code" => code }] })
+      end
+      removed.call("malfunction", "2026-07-31T23:00:00+09:00")
+      hit = removed.call("malfunction", "2026-08-31T23:00:00+09:00")
+      removed.call("malfunction", "2026-09-01T00:30:00+09:00")
+      planned = removed.call("planned", "2026-08-15T09:00:00+09:00")
+      create_procedure(subject_id, "performedPeriod" => { "start" => "2026-01-10T09:00:00+09:00" })
+
+      strict = { "Prefer" => "handling=strict" }
+      range = "date=ge2026-08-01&date=eb2026-09-01"
+      get "/Procedure?outcome=#{CGI.escape("#{removal}|malfunction")}&#{range}", headers: strict
+      expect(response).to have_http_status(:ok)
+      expect(ids_of(response.body)).to eq([hit])
+
+      get "/Procedure?outcome=malfunction,planned&#{range}", headers: strict
+      expect(ids_of(response.body)).to contain_exactly(hit, planned)
+    end
+
     it "treats a procedure without performed[x] as date:missing" do
       subject_id = create_patient
       payload = valid_procedure_payload(subject_id: subject_id).except("performedDateTime")
