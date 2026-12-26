@@ -148,7 +148,11 @@ flowchart TB
 - **プロファイル検証**: `app/lib/fhir/profile/` が IG のパッケージ（`rails jp_core:*` / `jaspehr:*` で取得）を
   読み、`app/services/*_validator.rb` と組み合わせて `$validate` と書き込み時の検証に使う。
   JP-Core にプロファイルの無い型（`Flag` / `CarePlan` / `Goal` / `CareTeam` など）は HL7 の基本定義と手書きのバリデータで扱う
-- **検索は既定で lenient**: 未対応の検索パラメータは黙殺する。`Prefer: handling=strict` で 400 にできる
+- **検索は既定で lenient**: 知らない検索パラメータは黙殺する。`Prefer: handling=strict` で 400 にできる。
+  未対応の修飾子と読めない値（`date=2026-02-30`）は、黙殺すると頼まれた以上の結果を返すので lenient でも 400
+  （`Fhir::Search#rejections`）
+- **スコープは型ごとに最後まで効かせる**: URL の型の検査に加えて、`$everything`・`_include` / `_revinclude`・チェーン・
+  `_has`・条件付き参照が別の型を読むときにも `Fhir::ScopeContext` / `Fhir::PatientContext` で確かめる
 - **本番ガードレール**: 認証の無効化・弱い `FHIR_ADMIN_TOKEN`・`FHIR_ALLOWED_HOSTS` 未設定は
   起動時に例外で落とす（静かに開いたサーバーを作らない）
 - 管理 API は FHIR のスコープではなく専用の共有トークン（`FHIR_ADMIN_TOKEN`）で認証し、

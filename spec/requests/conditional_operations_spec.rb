@@ -150,6 +150,20 @@ RSpec.describe "Conditional operations", type: :request do
       expect(ResourceVersion.where(resource_type: "Patient", deleted: true).count).to eq(2)
     end
 
+    it "deletes nothing when one of the matches cannot be deleted" do
+      3.times { post "/Patient", params: patient_payload("cd-4"), as: :json }
+      calls = 0
+      allow_any_instance_of(Fhir::Repository).to receive(:delete).and_wrap_original do |original, record|
+        (calls += 1) == 3 ? raise("connection lost") : original.call(record)
+      end
+
+      delete conditional_put_url("cd-4")
+
+      expect(response).to have_http_status(:internal_server_error)
+      expect(Patient.where(deleted: true).count).to eq(0)
+      expect(ResourceVersion.where(deleted: true).count).to eq(0)
+    end
+
     it "returns 400 for unrecognized or empty criteria" do
       delete "/Patient?bogus-param=1"
       expect(response).to have_http_status(:bad_request)

@@ -17,8 +17,8 @@ module Fhir
       end
     end
 
-    def self.create(resource_type, payload, id: nil, if_none_exist: nil)
-      new(resource_type).create(payload, id: id, if_none_exist: if_none_exist)
+    def self.create(resource_type, payload, id: nil, if_none_exist: nil, context: nil)
+      new(resource_type, context: context).create(payload, id: id, if_none_exist: if_none_exist)
     end
 
     def self.read(resource_type, id, context: nil)
@@ -29,16 +29,16 @@ module Fhir
       new(resource_type).update(id, payload, if_match: if_match)
     end
 
-    def self.conditional_update(resource_type, criteria, payload)
-      new(resource_type).conditional_update(criteria, payload)
+    def self.conditional_update(resource_type, criteria, payload, context: nil)
+      new(resource_type, context: context).conditional_update(criteria, payload)
     end
 
     def self.delete(resource_type, id)
       new(resource_type).delete(id)
     end
 
-    def self.conditional_delete(resource_type, criteria)
-      new(resource_type).conditional_delete(criteria)
+    def self.conditional_delete(resource_type, criteria, context: nil)
+      new(resource_type, context: context).conditional_delete(criteria)
     end
 
     def self.patch(resource_type, id, operations, if_match: nil)
@@ -55,10 +55,20 @@ module Fhir
       )
     end
 
-    # context: a Fhir::PatientContext confining reads to one patient
-    # compartment, or nil for unrestricted access. Only the read paths consult
-    # it -- writes are unreachable with a patient-context token, which carries
-    # read-only scopes.
+    # The failing Result for a search whose clauses must not be skipped
+    # (Fhir::Search#rejections), or nil. Shared by every endpoint that takes
+    # search parameters.
+    def self.search_rejection(searcher)
+      rejections = searcher.rejections
+      return nil if rejections.empty?
+
+      issues = rejections.map { |r| { severity: "error", code: r.code, diagnostics: r.diagnostics } }
+      Result.failure(rejections.first.status, Fhir::OperationOutcome.build(issues))
+    end
+
+    # context: a Fhir::PatientContext or Fhir::ScopeContext bounding what may be
+    # read, or nil for unrestricted access. Writes consult it only for the
+    # criteria of conditional interactions, whose chains can read other types.
     def initialize(resource_type, context: nil)
       @resource_type = resource_type
       @entry = ResourceRegistry.entry_for(resource_type)
@@ -68,35 +78,20 @@ module Fhir
     def create(payload, id: nil, if_none_exist: nil)
       return unsupported_type_result unless entry
       return resource_type_mismatch_result(payload) unless resource_type_matches?(payload)
+      return create_new(payload, id: id) if if_none_exist.blank?
 
-      if if_none_exist.present?
-        match = ConditionalMatch.call(resource_type, if_none_exist)
-        return conditional_failure_result(match) if %i[invalid multiple].include?(match.outcome)
-
-        # Exactly one match: conditional create is a no-op that returns the
-        # existing resource (200 OK, not 201).
-        if match.outcome == :one
+      ConditionalMatch.serialize(resource_type, if_none_exist) do
+        match = ConditionalMatch.call(resource_type, if_none_exist, context: context)
+        case match.outcome
+        when :none then create_new(payload, id: id)
+        when :one
+          # Conditional create is then a no-op that returns the existing
+          # resource (200 OK, not 201).
           record = match.record
-          return Result.new(status: :ok, resource: resource_for(record), version_id: record.version_id, resource_id: record.id)
+          Result.new(status: :ok, resource: resource_for(record), version_id: record.version_id, resource_id: record.id)
+        else conditional_failure_result(match)
         end
       end
-
-      # 検体番号のサーバー採番(設定時のみ)。検証の前に埋めるので、採番された値も
-      # 検証を通り、保存される content にそのまま残る。
-      Fhir::AccessionAssigner.assign!(resource_type, payload)
-
-      validation = entry[:validator].call(payload)
-      blocked = blocking_validation_result(validation, payload)
-      return blocked if blocked
-
-      record = id ? repository.create(payload, id: id) : repository.create(payload)
-      Result.new(
-        status: :created,
-        resource: resource_for(record),
-        location_path: "#{resource_type}/#{record.id}/_history/#{record.version_id}",
-        version_id: record.version_id,
-        resource_id: record.id
-      )
     rescue ActiveRecord::RecordNotUnique
       # Validator-level uniqueness checks (e.g. Questionnaire canonical) race with
       # concurrent writes; the DB constraint is the last line of defense.
@@ -154,27 +149,16 @@ module Fhir
       return unsupported_type_result unless entry
       return resource_type_mismatch_result(payload) unless resource_type_matches?(payload)
 
-      match = ConditionalMatch.call(resource_type, criteria)
-      case match.outcome
-      when :invalid, :multiple
-        conditional_failure_result(match)
-      when :none
-        create(payload)
-      else
-        # Per spec, a payload id that contradicts the matched resource is an error.
-        if payload["id"].present? && payload["id"] != match.record.id
-          return Result.failure(
-            :bad_request,
-            Fhir::OperationOutcome.error(
-              "invalid",
-              "Resource id '#{payload['id']}' does not match the resource selected by the " \
-              "conditional criteria (#{resource_type}/#{match.record.id})"
-            )
-          )
+      ConditionalMatch.serialize(resource_type, criteria) do
+        match = ConditionalMatch.call(resource_type, criteria, context: context)
+        case match.outcome
+        when :none then create_new(payload)
+        when :one then update_matched(match.record, payload)
+        else conditional_failure_result(match)
         end
-
-        update(match.record.id, payload)
       end
+    rescue ActiveRecord::RecordNotUnique
+      record_not_unique_result
     end
 
     # PATCH /{type}/:id with a JSON Patch (RFC 6902) document. The patch is
@@ -183,15 +167,21 @@ module Fhir
     # resource is 410 Gone: there is no current content to patch. A patch that
     # is well-formed but cannot be applied (missing path, failed `test` op) is
     # 422 per the FHIR spec, rather than RFC 5789's 409.
+    #
+    # The row stays locked from reading the content to writing the result, so a
+    # concurrent write lands before (and is patched on top of) or after this one,
+    # and is never overwritten with content derived from an older version.
     def patch(id, operations, if_match: nil)
       return unsupported_type_result unless entry
 
       record = entry[:model].find_by(id: id)
       return not_found_result(id) unless record
-      return gone_result(id) if record.deleted?
 
-      patched = JsonPatch.apply(record.content, operations)
-      update(id, patched, if_match: if_match)
+      record.with_lock do
+        next gone_result(id) if record.deleted?
+
+        update(id, JsonPatch.apply(record.content, operations), if_match: if_match)
+      end
     rescue JsonPatch::InvalidPatch => e
       Result.failure(:bad_request, Fhir::OperationOutcome.error("structure", e.message))
     rescue JsonPatch::ApplyFailure => e
@@ -215,14 +205,14 @@ module Fhir
     # No match is a success (204) -- DELETE is idempotent, and with criteria
     # "never existed" and "already deleted" are indistinguishable. The criteria
     # themselves stay strict: an unknown parameter is a 400, never a broader
-    # delete than the client asked for.
+    # delete than the client asked for. All matches go or none do.
     def conditional_delete(criteria)
       return unsupported_type_result unless entry
 
-      match = ConditionalMatch.all(resource_type, criteria)
-      return conditional_failure_result(match) if match.outcome == :invalid
+      match = ConditionalMatch.all(resource_type, criteria, context: context)
+      return conditional_failure_result(match) if %i[invalid forbidden].include?(match.outcome)
 
-      match.records.each { |record| repository.delete(record) }
+      ActiveRecord::Base.transaction { match.records.each { |record| repository.delete(record) } }
       Result.new(status: :no_content)
     end
 
@@ -274,8 +264,8 @@ module Fhir
     end
 
     # handling: nil (lenient, the default -- unknown parameters are silently
-    # ignored per spec) or "strict" (Prefer: handling=strict -- any parameter,
-    # modifier, _include/_revinclude token, or _sort key this server would
+    # ignored per spec; what fails even so is in Fhir::Search#rejections) or
+    # "strict" (Prefer: handling=strict -- any parameter, modifier, _include/_revinclude token, or _sort key this server would
     # silently drop fails the search with 400 + OperationOutcome instead).
     #
     # compartment_patient_id: confines the matches to that patient's compartment
@@ -292,6 +282,8 @@ module Fhir
         problems = strict_search_problems(searcher, search_params)
         return strict_search_failure(problems) if problems.any?
       end
+      rejection = self.class.search_rejection(searcher)
+      return rejection if rejection
 
       result = searcher.call
       # _summary=count renders no entries, so resolving includes would be wasted work.
@@ -317,6 +309,41 @@ module Fhir
 
     def repository
       @repository ||= Repository.new(resource_type)
+    end
+
+    # The write half of #create, past the conditional checks. Leaves
+    # RecordNotUnique to the caller, outside any transaction it opened.
+    def create_new(payload, id: nil)
+      # 検体番号のサーバー採番(設定時のみ)。検証の前に埋めるので、採番された値も
+      # 検証を通り、保存される content にそのまま残る。
+      Fhir::AccessionAssigner.assign!(resource_type, payload)
+
+      validation = entry[:validator].call(payload)
+      blocked = blocking_validation_result(validation, payload)
+      return blocked if blocked
+
+      record = id ? repository.create(payload, id: id) : repository.create(payload)
+      Result.new(
+        status: :created,
+        resource: resource_for(record),
+        location_path: "#{resource_type}/#{record.id}/_history/#{record.version_id}",
+        version_id: record.version_id,
+        resource_id: record.id
+      )
+    end
+
+    # Per spec, a payload id that contradicts the matched resource is an error.
+    def update_matched(record, payload)
+      return update(record.id, payload) if payload["id"].blank? || payload["id"] == record.id
+
+      Result.failure(
+        :bad_request,
+        Fhir::OperationOutcome.error(
+          "invalid",
+          "Resource id '#{payload['id']}' does not match the resource selected by the " \
+          "conditional criteria (#{resource_type}/#{record.id})"
+        )
+      )
     end
 
     def resource_type_matches?(payload)
@@ -433,13 +460,16 @@ module Fhir
     end
 
     # Maps a failed ConditionalMatch to its HTTP result: unusable criteria are
-    # the client's error (400); ambiguous criteria are 412 Precondition Failed.
+    # the client's error (400), criteria reading a type outside the token's
+    # scopes are 403, and ambiguous criteria are 412 Precondition Failed.
     def conditional_failure_result(match)
-      invalid = match.outcome == :invalid
-      Result.failure(
-        invalid ? :bad_request : :precondition_failed,
-        Fhir::OperationOutcome.error(invalid ? "invalid" : "multiple-matches", match.diagnostics)
-      )
+      status, code =
+        case match.outcome
+        when :invalid then %i[bad_request invalid]
+        when :forbidden then %i[forbidden forbidden]
+        else %i[precondition_failed multiple-matches]
+        end
+      Result.failure(status, Fhir::OperationOutcome.error(code, match.diagnostics))
     end
 
     def unsupported_type_result

@@ -376,13 +376,12 @@ RSpec.describe "Search features (chaining, _has, _summary/_elements, _total)", t
       expect(ids).not_to include(first)
     end
 
-    it "is rejected on non-token params (lenient skip)" do
-      patient_id = create_patient
+    it "is rejected on non-token params, strict or not" do
+      create_patient
 
+      # date に :not は未対応。無視すると全件が返ってしまうので、既定でも 400。
       get "/Patient?birthdate:not=1990-01-01"
-
-      # date に :not は未対応。lenient では無視され全件が返る(strict では 400)。
-      expect(JSON.parse(response.body)["entry"].map { |e| e["resource"]["id"] }).to include(patient_id)
+      expect(response).to have_http_status(:bad_request)
     end
   end
 

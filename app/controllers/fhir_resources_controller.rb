@@ -83,7 +83,9 @@ class FhirResourcesController < ApplicationController
     return render_bad_request(parse_error) if parse_error
 
     render_operation_result(
-      Fhir::Operation.create(resource_type, payload, if_none_exist: request.headers["If-None-Exist"])
+      Fhir::Operation.create(
+        resource_type, payload, if_none_exist: request.headers["If-None-Exist"], context: access_context
+      )
     )
   end
 
@@ -100,7 +102,9 @@ class FhirResourcesController < ApplicationController
     payload, parse_error = parse_body
     return render_bad_request(parse_error) if parse_error
 
-    render_operation_result(Fhir::Operation.conditional_update(resource_type, request.query_string, payload))
+    render_operation_result(
+      Fhir::Operation.conditional_update(resource_type, request.query_string, payload, context: access_context)
+    )
   end
 
   # PATCH /{type}/:id -- JSON Patch (RFC 6902) only; FHIRPath patch is not
@@ -149,7 +153,7 @@ class FhirResourcesController < ApplicationController
     return render_not_found unless record
     # Another patient's compartment is a 404, not a 403 -- same reasoning as
     # Fhir::Operation#read.
-    return render_not_found if access_context && access_context.patient_id != record.id
+    return render_not_found if access_context && !access_context.allows_patient?(record.id)
     return render_gone if record.deleted?
 
     since = parse_since_param
@@ -196,10 +200,12 @@ class FhirResourcesController < ApplicationController
     render_operation_result(Fhir::Operation.delete(resource_type, params[:id]))
   end
 
-  # DELETE /{type}?{criteria} -- conditional delete (single-match only), same
+  # DELETE /{type}?{criteria} -- conditional delete of every match, same
   # criteria handling as conditional update.
   def conditional_destroy
-    render_operation_result(Fhir::Operation.conditional_delete(resource_type, request.query_string))
+    render_operation_result(
+      Fhir::Operation.conditional_delete(resource_type, request.query_string, context: access_context)
+    )
   end
 
   def history
@@ -240,6 +246,9 @@ class FhirResourcesController < ApplicationController
           status: :bad_request
         )
       end
+
+      rejection = Fhir::Operation.search_rejection(searcher)
+      return render_operation_result(rejection) if rejection
 
       scope = searcher.filtered_scope
       scope = scope.where(deleted: true) if history_params.deleted_only
@@ -308,7 +317,7 @@ class FhirResourcesController < ApplicationController
 
     patient = Patient.find_by(id: patient_id)
     reference = "Patient/#{patient_id}"
-    if patient.nil? || (access_context && access_context.patient_id != patient.id)
+    if patient.nil? || (access_context && !access_context.allows_patient?(patient.id))
       render_outcome(Fhir::OperationOutcome.not_found(reference), status: :not_found)
       return false
     end
@@ -422,7 +431,7 @@ class FhirResourcesController < ApplicationController
 
   # $everything sweeps the whole compartment, so it can reach types the caller
   # never named and the up-front scope check never saw. Narrow it to the types
-  # actually consented to; an unnamed _type then means "everything I may read"
+  # the token may read, whatever kind of token it is; an unnamed _type then means "everything I may read"
   # rather than "everything". An explicitly requested but unconsented type is
   # dropped silently, matching how search treats clauses it will not honour.
   def type_filter_for_context

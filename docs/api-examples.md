@@ -67,7 +67,7 @@ curl -s "http://localhost:3000/ServiceRequest?reason-reference=Condition/{condit
 | `PUT` | `/{Resource}?{criteria}` | 条件付き更新（upsert） |
 | `PATCH` | `/{Resource}/:id` | 部分更新（JSON Patch, RFC 6902。`Content-Type: application/json-patch+json`） |
 | `DELETE` | `/{Resource}/:id` | 削除（論理削除） |
-| `DELETE` | `/{Resource}?{criteria}` | 条件付き削除（該当全件を削除。`conditionalDelete: "multiple"`） |
+| `DELETE` | `/{Resource}?{criteria}` | 条件付き削除（該当全件を削除。途中で失敗したら 1 件も消さない。`conditionalDelete: "multiple"`） |
 | `GET` | `/{Resource}` | 検索（Bundle）。チェーン検索（3 セグメントまでの多段対応）・`_has`・`_include`/`_revinclude`・`_sort`・`_count`（上限 500）/`_offset`・`_summary`（`true` / `text` / `data` / `count`）/`_elements`・`_total`・`_tag`（全リソース型）・`:missing`・`:not`（token / uri 型）・`:text` / `:below`（token 型）・`identifier:of-type`・`:identifier`（reference 型）・composite 検索（Observation）・`Prefer: handling=strict` 等に対応。修飾子と composite の詳細は下の「検索の修飾子と composite 検索」 |
 | `POST` | `/{Resource}/_search` | 検索条件をボディ（`application/x-www-form-urlencoded`）で渡す検索。結果は `GET /{Resource}` と同じ。識別子や氏名が URL・アクセスログ・監査ログの `request_path` に残らない。URL 側のパラメータとは AND で合成される。ボディがあるのに他の Content-Type なら 415 |
 | `GET` / `POST` | `/Patient/:id/{Resource}`、`/Patient/:id/{Resource}/_search` | 患者コンパートメント検索。その患者に属するリソースだけを対象に、通常の検索パラメータをすべて使える（`$everything` と同じ所属判定）。患者が無ければ 404、削除済みなら 410、コンパートメントに属さない型（`Medication` など）は 400 |
@@ -106,7 +106,13 @@ API からは読み取り専用です。認証有効時、監査ログの参照�
 | `code:text=ヘモ` | token 型全般。`CodeableConcept.text` / `Coding.display` の前方一致。表示名を持たないプリミティブな code（`status` など）には使えない |
 | `code:below=E11` / `code:below=system\|E11` | token 型全般（`_id` を除く）。コードの**前方一致**（大文字小文字を区別）。system は完全一致。FHIR 仕様の「下位概念を含む」ではなく文字列の前方一致で、ICD-10・YJ の成分 7 桁・JLAC の分析物 5 桁のように階層がコードの桁に現れる体系向け。`code` のような表示名でも引けるパラメータでも、`:below` はコードだけを見る |
 | `subject:identifier=system\|value` | reference 型。参照要素そのものが持つ論理参照（`Reference.identifier`）に一致するもの。参照**先**リソースの識別子で引くのはチェーン検索（`subject.identifier=...`） |
+| `subject:Patient=ID` | reference 型。参照先の型を指定する（`subject=Patient/ID` と同じ）。値が別の型を名乗るとき（`subject:Patient=Group/1`）は何も当たらない |
 | `value-quantity=ge7\|http://unitsofmeasure.org\|%` | 数値に加えて単位の一致を見る。`\|system\|code` は両方、`\|\|code` は `code` か `unit` のどちらか。単位換算（mg と g など）はしない |
+
+**無視せず 400 にするもの**: 対応していない修飾子（`date:not=…` など）、FHIR の形で読めない日付
+（`2026-02-30`・`2026/07/19`・`202608-02-04`）、`true` / `false` 以外の boolean は、`Prefer: handling=strict` が無くても
+400 です（無視すると絞り込みが外れた結果になるため）。既定で無視するのは、知らないパラメータと空の値（`date=`）だけです。
+条件付き操作（`If-None-Exist`、`PUT` / `DELETE /{Resource}?…`、条件付き参照）では、知らないパラメータも空の値も 400 です。
 
 `:text` と `Reference.identifier` の `\|value` 形式は `content` を直接読むため索引が効きません。患者や日付など
 他の条件と組み合わせて使ってください。
@@ -860,7 +866,11 @@ curl -s "http://localhost:3000/QuestionnaireResponse?author={practitionerId}&aut
 | type | 挙動 |
 |---|---|
 | `transaction` | 全件成功 or 全件ロールバック（原子的）。同一 Bundle 内で作成する別リソースを `urn:uuid` 参照で相互参照可能 |
-| `batch` | 各エントリを独立処理。部分成功可（一部が失敗しても他は確定） |
+| `batch` | 各エントリを独立処理。部分成功可（一部が失敗しても他は確定）。処理中に例外が起きたエントリだけが 500 になる |
+
+`entry.request.url` に書けるのは `{Resource}/{id}` と `{Resource}?{検索条件}`（`POST` は `{Resource}` だけ）です。
+`Patient/1/_history`・`Patient/1/$everything`・`Patient/1/Observation`・`Patient/$validate` のような URL は 400 になるので、
+単独のリクエストで送ってください。
 
 `entry[].request` に `method`（`POST`/`GET`/`PUT`/`DELETE`）と `url`（`Patient` / `Patient/{id}` /
 `Patient?identifier=...` など）を指定します。

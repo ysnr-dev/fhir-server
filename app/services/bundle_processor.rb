@@ -26,15 +26,25 @@ class BundleProcessor
     end
   end
 
+  # The entry urls served, by method. Anything longer or `_` / `$`-prefixed is
+  # another interaction (Patient/1/_history, Patient/1/$everything,
+  # Patient/$validate, Patient/1/Observation) that has its own endpoint.
+  # Answering it as if the rest of the path were not there would read, create or
+  # delete the wrong thing.
+  SERVED_URLS = {
+    "POST" => "{type}",
+    "GET" => "{type}/{id} or {type}?{params}"
+  }.tap { |forms| forms.default = "{type}/{id} or {type}?{criteria}" }.freeze
+
   Response = Struct.new(:status, :body, keyword_init: true)
 
   def self.call(bundle, base_url:, context: nil)
     new(bundle, base_url, context: context).call
   end
 
-  # context: a Fhir::PatientContext applied to the GET entries. Write entries
-  # need no handling -- a patient-context token carries read-only scopes, so
-  # BundlesController rejects the whole bundle before it gets here.
+  # context: a Fhir::PatientContext or Fhir::ScopeContext bounding what the
+  # entries may read beyond the type each names (which BundlesController has
+  # already checked): GET results, conditional criteria, conditional references.
   def initialize(bundle, base_url, context: nil)
     @bundle = bundle
     @base_url = base_url
@@ -43,7 +53,7 @@ class BundleProcessor
 
   def call
     return type_error unless VALID_TYPES.include?(bundle["type"])
-    return entries_error if Array(bundle["entry"]).empty?
+    return entries_error unless bundle["entry"].is_a?(Array) && bundle["entry"].any?
 
     bundle["type"] == "batch" ? process_batch : process_transaction
   end
@@ -77,7 +87,7 @@ class BundleProcessor
   # Each entry is processed independently; failures don't affect other entries.
   def process_batch
     entries = bundle["entry"]
-    response_entries = entries.map { |entry| build_response_entry(entry, dispatch_entry(entry)) }
+    response_entries = entries.map { |entry| build_response_entry(entry, dispatch_batch_entry(entry)) }
 
     Response.new(
       status: :ok,
@@ -85,21 +95,49 @@ class BundleProcessor
     )
   end
 
+  # An entry that blows up gets the 500 it would have had on its own. The
+  # entries before it are already committed, so losing the whole response would
+  # leave the client not knowing what was stored.
+  def dispatch_batch_entry(entry)
+    return malformed_entry_error unless well_formed_entry?(entry)
+
+    dispatch_entry(entry)
+  rescue StandardError => e
+    Rails.logger.error("Batch entry failed: #{e.class}: #{e.message}\n#{e.backtrace&.first(10)&.join("\n")}")
+    entry_error(
+      :internal_server_error, "exception",
+      Rails.env.production? ? "An internal error occurred" : e.message.scrub
+    )
+  end
+
+  def well_formed_entry?(entry)
+    entry.is_a?(Hash) && entry["request"].is_a?(Hash)
+  end
+
+  def malformed_entry_error
+    entry_error(:bad_request, "structure", "Bundle.entry must be an object with a request")
+  end
+
   # All-or-nothing: pre-assign ids for POST entries so same-bundle urn:uuid
   # references resolve, apply in FHIR processing order inside one DB
   # transaction, and roll back entirely if any entry fails.
   def process_transaction
     entries = bundle["entry"]
-    pre_assigned_ids = assign_ids(entries)
-    reference_map = build_reference_map(entries, pre_assigned_ids)
-    resolved_resources = entries.map { |entry| entry["resource"] ? resolve_references(entry["resource"], reference_map) : entry["resource"] }
+    malformed = entries.index { |entry| !well_formed_entry?(entry) }
+    return failed_transaction_response(malformed, malformed_entry_error) if malformed
 
-    order = execution_order(entries, resolved_resources, pre_assigned_ids)
     results = Array.new(entries.size)
     failure_index = nil
 
     ActiveRecord::Base.transaction do
-      order.each do |i|
+      # Before assign_ids, which decides from the criteria whether an entry's
+      # fullUrl stands for an existing resource or a new one.
+      Fhir::ConditionalMatch.lock!(conditional_criteria(entries))
+      pre_assigned_ids = assign_ids(entries)
+      reference_map = build_reference_map(entries, pre_assigned_ids)
+      resolved_resources = entries.map { |entry| entry["resource"] ? resolve_references(entry["resource"], reference_map) : entry["resource"] }
+
+      execution_order(entries, resolved_resources, pre_assigned_ids).each do |i|
         result = dispatch_transaction_entry(entries[i], resolved_resources[i], pre_assigned_ids[i])
         results[i] = result
 
@@ -117,6 +155,20 @@ class BundleProcessor
       status: :ok,
       body: { "resourceType" => "Bundle", "type" => "transaction-response", "entry" => response_entries }
     )
+  end
+
+  # [resource_type, criteria] of the entries that may create a resource when
+  # nothing matches.
+  def conditional_criteria(entries)
+    entries.filter_map do |entry|
+      resource_type, id, query_string = parse_url(entry.dig("request", "url"))
+      criteria =
+        case method_of(entry)
+        when "POST" then entry.dig("request", "ifNoneExist")
+        when "PUT" then query_string if id.blank?
+        end
+      [resource_type, criteria] if criteria.present?
+    end
   end
 
   def failed_transaction_response(index, result)
@@ -147,10 +199,13 @@ class BundleProcessor
 
     return entry_error(:bad_request, "structure", "Bundle.entry.request.url is missing or invalid") if resource_type.blank?
     return entry_error(:bad_request, "not-supported", "Unsupported resourceType '#{resource_type}'") unless Fhir::ResourceRegistry.supported?(resource_type)
+    return unserved_url_error(method, req["url"]) unless served_url?(method, req["url"])
 
     case method
     when "POST"
-      Fhir::Operation.create(resource_type, resource, id: id_override, if_none_exist: req["ifNoneExist"])
+      Fhir::Operation.create(
+        resource_type, resource, id: id_override, if_none_exist: req["ifNoneExist"], context: context
+      )
     when "GET"
       if id.present?
         Fhir::Operation.read(resource_type, id, context: context)
@@ -161,7 +216,7 @@ class BundleProcessor
       if id.present?
         Fhir::Operation.update(resource_type, id, resource, if_match: req["ifMatch"])
       elsif query_string.present?
-        Fhir::Operation.conditional_update(resource_type, query_string, resource)
+        Fhir::Operation.conditional_update(resource_type, query_string, resource, context: context)
       else
         entry_error(:bad_request, "structure", "PUT requires an id or search criteria in Bundle.entry.request.url")
       end
@@ -169,7 +224,7 @@ class BundleProcessor
       if id.present?
         Fhir::Operation.delete(resource_type, id)
       elsif query_string.present?
-        Fhir::Operation.conditional_delete(resource_type, query_string)
+        Fhir::Operation.conditional_delete(resource_type, query_string, context: context)
       else
         entry_error(:bad_request, "structure", "DELETE requires an id or search criteria in Bundle.entry.request.url")
       end
@@ -183,6 +238,21 @@ class BundleProcessor
     else
       entry_error(:bad_request, "not-supported", "Unsupported Bundle.entry.request.method '#{method}'")
     end
+  end
+
+  def served_url?(method, url)
+    _type, id, *rest = path_segments(url)
+    return false if rest.any?
+
+    id.blank? || (method != "POST" && !id.start_with?("_", "$"))
+  end
+
+  def unserved_url_error(method, url)
+    entry_error(
+      :bad_request, "not-supported",
+      "Bundle.entry.request.url '#{url}' is not supported for #{method} in a Bundle; use #{SERVED_URLS[method]}, " \
+      "or send the request on its own"
+    )
   end
 
   # Per the FHIR spec, a Bundle PATCH entry carries its patch document as a
@@ -247,7 +317,7 @@ class BundleProcessor
     criteria = entry.dig("request", "ifNoneExist")
     return nil if criteria.blank?
 
-    match = Fhir::ConditionalMatch.call(resource_type, criteria)
+    match = Fhir::ConditionalMatch.call(resource_type, criteria, context: context)
     match.outcome == :one ? match.record : nil
   end
 
@@ -310,8 +380,17 @@ class BundleProcessor
     end
   end
 
+  # Looking the target up is a search of its type, which the entry's own scope
+  # check does not cover.
   def resolve_conditional_reference(resource_type, criteria, original)
-    match = Fhir::ConditionalMatch.call(resource_type, criteria)
+    if context && !context.readable_type?(resource_type)
+      raise UnresolvableConditionalReference.new(
+        :forbidden, "forbidden",
+        "Conditional reference '#{original}' reads #{resource_type}, which the granted scopes do not cover"
+      )
+    end
+
+    match = Fhir::ConditionalMatch.call(resource_type, criteria, context: context)
     case match.outcome
     when :one
       "#{resource_type}/#{match.record.id}"
@@ -322,6 +401,10 @@ class BundleProcessor
     when :multiple
       raise UnresolvableConditionalReference.new(
         :precondition_failed, "multiple-matches", "Conditional reference '#{original}': #{match.diagnostics}"
+      )
+    when :forbidden
+      raise UnresolvableConditionalReference.new(
+        :forbidden, "forbidden", "Conditional reference '#{original}': #{match.diagnostics}"
       )
     else
       raise UnresolvableConditionalReference.new(
@@ -393,12 +476,14 @@ class BundleProcessor
   end
 
   def extract_resource_type(url)
-    url.to_s.split("?").first.to_s.split("/").first
+    path_segments(url).first
+  end
+
+  def path_segments(url)
+    url.to_s.split("?", 2).first.to_s.split("/")
   end
 
   def parse_url(url)
-    path, query_string = url.to_s.split("?", 2)
-    segments = path.split("/")
-    [segments[0], segments[1], query_string]
+    [*path_segments(url).first(2), nil, nil].first(2) + [url.to_s.split("?", 2)[1]]
   end
 end

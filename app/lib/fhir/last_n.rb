@@ -54,6 +54,9 @@ module Fhir
         end
       end
 
+      rejection = Operation.search_rejection(searcher)
+      return rejection if rejection
+
       result = search_result
       included =
         if count_only?

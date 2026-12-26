@@ -1,8 +1,9 @@
 module Fhir
   # The patient compartment an interactively-launched token is confined to.
   # Built from the token (ApplicationController#access_context) and threaded
-  # through the read paths; a nil context anywhere means "unconfined", which is
-  # how Backend Services tokens keep their existing behaviour.
+  # through the read paths. Tokens that are not confined to a patient carry a
+  # Fhir::ScopeContext instead, which only limits the types they may reach; a
+  # nil context means authentication is off.
   #
   # Two complementary checks, because reads arrive two ways:
   #   * #base_scope_for  -- narrows a query before it runs (search, _include)
@@ -62,9 +63,14 @@ module Fhir
       PatientCompartment.member?(type, record, patient_id)
     end
 
+    def allows_patient?(id)
+      id == patient_id
+    end
+
     # Whether the granted scopes cover reading `type` at all. Needed where a
-    # request pulls in resources the client never named -- _include and
-    # $everything -- since the up-front scope check only saw the primary type.
+    # request reaches a type the client never named in the URL -- _include,
+    # $everything, a chained parameter, _has -- since the up-front scope check
+    # only saw the primary type.
     def readable_type?(type)
       @scope_set.allows?(type, :read)
     end

@@ -76,7 +76,7 @@ curl -s 'http://localhost:3000/Questionnaire?_tag=http://jaspehr.jp/fhir/CodeSys
 | 201 | 作成成功 |
 | 204 | 削除成功 |
 | 304 | 未変更（条件付き read: `If-None-Match` / `If-Modified-Since`） |
-| 400 | JSON不正 / `resourceType` 不一致 |
+| 400 | JSON不正 / `resourceType` 不一致 / 未対応の修飾子・読めない検索値 |
 | 401 | Bearer トークン欠落・無効・期限切れ（認証有効時） |
 | 403 | トークンのスコープ不足（認証有効時） |
 | 404 | リソースが存在しない |
@@ -105,6 +105,8 @@ curl -s http://localhost:3000/Patient -H "Authorization: Bearer {access_token}"
 
 スコープは SMART の system 形式（`system/*.read` / `system/Patient.write` / `system/*.*` など）で、
 リソース型 × read/write 単位でアクセスを制御します。トークンの有効期限は 1 時間です。
+許可していない型は間接的にも読めません（`user/`・`patient/` でも同じ）。`$everything` と `_include` / `_revinclude` は
+その型を結果から除き、チェーン検索・`_has`・条件付き参照は 403 になります。
 
 クライアント認証は共有シークレット（client_secret_basic / client_secret_post）に加え、
 SMART 標準の **private_key_jwt**（RS384 / ES384 署名の JWT クライアントアサーション）に対応しています。

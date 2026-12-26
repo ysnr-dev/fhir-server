@@ -39,10 +39,10 @@ class ApplicationController < ActionController::API
     denied ? render_forbidden(denied, require_system: require_system) : true
   end
 
-  # The patient compartment this request is confined to, or nil when it is not
-  # confined at all (system token, user/ token, or auth disabled). Everything
-  # downstream treats nil as "no filtering", which is what keeps the Backend
-  # Services path byte-for-byte unchanged.
+  # What this request may read beyond the type named in its URL: one patient's
+  # compartment (Fhir::PatientContext), or every record of the granted types
+  # (Fhir::ScopeContext, for system/ and user/ tokens). nil when auth is
+  # disabled, which everything downstream treats as "no filtering".
   #
   # An EHR-launched user/ token also carries a patient (the launch context the
   # app was opened with), but that is a hint to the app, not a boundary: the
@@ -54,6 +54,8 @@ class ApplicationController < ActionController::API
     @access_context =
       if token&.patient_context? && token.scope_set.patient_grants?
         Fhir::PatientContext.new(patient_id: token.patient_id, scope_set: token.scope_set)
+      elsif token
+        Fhir::ScopeContext.new(scope_set: token.scope_set)
       end
   end
 

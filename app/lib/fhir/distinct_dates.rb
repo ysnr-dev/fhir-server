@@ -57,6 +57,9 @@ module Fhir
         end
       end
 
+      rejection = Operation.search_rejection(searcher)
+      return rejection if rejection
+
       Operation::Result.new(status: :ok, resource: parameters(definition))
     end
 

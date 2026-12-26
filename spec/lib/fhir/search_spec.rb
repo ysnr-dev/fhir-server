@@ -163,14 +163,15 @@ end
       expect(search("Patient", { "family:exact" => "Yama" }).total).to eq(0)
     end
 
-    it "ignores an unsupported modifier on a non-string type, skipping the clause entirely" do
+    it "rejects an unsupported modifier on a non-string type and matches nothing" do
       create("Patient", { "identifier" => [{ "value" => "mod-2" }], "gender" => "male" })
 
-      result = search("Patient", { "gender:exact" => "female" })
+      searcher = described_class.new("Patient", Fhir::SearchParams.from_hash("gender:exact" => "male"))
 
-      # The clause is dropped rather than applied, so BOTH patients (regardless of
-      # gender) are still returned -- distinguishing "skip" from "no match".
-      expect(result.total).to eq(2)
+      # "male" would match if the clause were applied as a plain one, and both
+      # patients would if it were dropped.
+      expect(searcher.rejections.map(&:diagnostics)).to contain_exactly(include("':exact'").and(include("'gender'")))
+      expect(searcher.call.total).to eq(0)
     end
   end
 
@@ -368,12 +369,17 @@ end
   end
 
   describe "lenient handling" do
-    it "skips a clause with an unparseable date value" do
+    it "ignores an empty date value" do
       create("Patient", { "identifier" => [{ "value" => "len-1" }], "birthDate" => "2024-06-15" })
 
-      result = search("Patient", { "birthdate" => "not-a-date" })
+      expect(search("Patient", { "birthdate" => "" }).total).to eq(1)
+    end
 
-      expect(result.total).to eq(1)
+    it "matches nothing, rather than everything, on an unreadable date value" do
+      create("Patient", { "identifier" => [{ "value" => "len-3" }], "birthDate" => "2024-06-15" })
+
+      expect(search("Patient", { "birthdate" => "not-a-date" }).total).to eq(0)
+      expect(search("Patient", { "birthdate" => "2024-06-15,2024-02-30" }).total).to eq(0)
     end
 
     it "ignores an unknown parameter" do
@@ -423,10 +429,10 @@ end
       expect(search("Observation", { "subject.family" => "存在しない" }).total).to eq(0)
     end
 
-    it "treats a typed chain naming the wrong target type as unsupported (skipped)" do
+    it "treats a typed chain naming the wrong target type as unsupported (matches nothing)" do
       create_patient_with_observation(family: "山田", obs_identifier: "co-6")
 
-      expect(search("Observation", { "subject:Practitioner.family" => "山田" }).total).to eq(1)
+      expect(search("Observation", { "subject:Practitioner.family" => "山田" }).total).to eq(0)
     end
 
     it "treats a multi-hop chain as unsupported (skipped)" do
@@ -482,12 +488,12 @@ end
       expect(search("Patient", { "_has:Observation:patient:code" => "9999-9" }).total).to eq(0)
     end
 
-    it "treats unknown source types, unknown ref params, and nested _has as unsupported (skipped)" do
+    it "treats unknown source types, unknown ref params, and nested _has as unsupported (matches nothing)" do
       create_patient("has-4")
 
-      expect(search("Patient", { "_has:Bogus:patient:code" => "x" }).total).to eq(1)
-      expect(search("Patient", { "_has:Observation:bogus-ref:code" => "x" }).total).to eq(1)
-      expect(search("Patient", { "_has:Observation:patient:_has" => "x" }).total).to eq(1)
+      expect(search("Patient", { "_has:Bogus:patient:code" => "x" }).total).to eq(0)
+      expect(search("Patient", { "_has:Observation:bogus-ref:code" => "x" }).total).to eq(0)
+      expect(search("Patient", { "_has:Observation:patient:_has" => "x" }).total).to eq(0)
     end
 
     it "reverse-chains through a multi-valued source reference (Encounter.location)" do
@@ -546,10 +552,10 @@ end
       expect(search("Encounter", { "date:missing" => "false" }).total).to eq(1)
     end
 
-    it "treats values other than true/false as unsupported (skipped)" do
+    it "treats values other than true/false as unsupported (matches nothing)" do
       create("Patient", { "identifier" => [{ "value" => "mi-9" }] })
 
-      expect(search("Patient", { "gender:missing" => "maybe" }).total).to eq(1)
+      expect(search("Patient", { "gender:missing" => "maybe" }).total).to eq(0)
     end
   end
 

@@ -305,6 +305,77 @@ RSpec.describe "Bundles", type: :request do
     end
   end
 
+  describe "entry urls naming another interaction" do
+    let!(:patient_id) do
+      post "/Patient", params: valid_patient_payload, as: :json
+      JSON.parse(response.body)["id"]
+    end
+
+    def run_entry(type, entry)
+      post "/", params: { "resourceType" => "Bundle", "type" => type, "entry" => [entry] }, as: :json
+    end
+
+    ["Patient/ID/_history", "Patient/ID/_history/1", "Patient/ID/$everything", "Patient/ID/Observation?code=718-7",
+     "Observation/$lastn", "Patient/_history"].each do |url|
+      it "rejects GET #{url} instead of answering with something else" do
+        run_entry("batch", "request" => { "method" => "GET", "url" => url.sub("ID", patient_id) })
+
+        entry = JSON.parse(response.body)["entry"].first
+        expect(entry["response"]["status"]).to start_with("400")
+        expect(entry["response"]["outcome"]["issue"].first["code"]).to eq("not-supported")
+        expect(entry).not_to have_key("resource")
+      end
+    end
+
+    it "does not delete the patient named at the start of a longer url" do
+      run_entry("transaction", "request" => { "method" => "DELETE", "url" => "Patient/#{patient_id}/Observation?code=718-7" })
+
+      expect(response).to have_http_status(:bad_request)
+      expect(Patient.find(patient_id)).not_to be_deleted
+    end
+
+    it "does not store the resource sent to $validate" do
+      run_entry("batch", "resource" => valid_patient_payload, "request" => { "method" => "POST", "url" => "Patient/$validate" })
+
+      expect(JSON.parse(response.body)["entry"].first["response"]["status"]).to start_with("400")
+      expect(Patient.count).to eq(1)
+    end
+  end
+
+  describe "entries that blow up" do
+    let(:good) { { "resource" => valid_patient_payload, "request" => { "method" => "POST", "url" => "Patient" } } }
+    let(:bad) { { "resource" => valid_patient_payload.merge("name" => "abc"), "request" => { "method" => "POST", "url" => "Patient" } } }
+
+    def statuses
+      JSON.parse(response.body)["entry"].map { |entry| entry["response"]["status"].to_i }
+    end
+
+    it "fails only that entry of a batch, and reports the others" do
+      post "/", params: { "resourceType" => "Bundle", "type" => "batch", "entry" => [
+        good, bad, "not an object", { "request" => "nor this" },
+        { "request" => { "method" => "GET", "url" => "Patient?identifier=%00" } }, good
+      ] }, as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(statuses).to eq([201, 500, 400, 400, 500, 201])
+      expect(Patient.count).to eq(2)
+    end
+
+    it "fails a transaction with a malformed entry as a client error, storing nothing" do
+      post "/", params: { "resourceType" => "Bundle", "type" => "transaction", "entry" => [good, "not an object"] }, as: :json
+
+      expect(response).to have_http_status(:bad_request)
+      expect(JSON.parse(response.body)["issue"].first["expression"]).to eq(["Bundle.entry[1]"])
+      expect(Patient.count).to eq(0)
+    end
+
+    it "returns 422 when entry is not an array" do
+      post "/", params: { "resourceType" => "Bundle", "type" => "batch", "entry" => good }, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+  end
+
   describe "PATCH entries (Binary-wrapped JSON Patch)" do
     def patch_binary(operations)
       {

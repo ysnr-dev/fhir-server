@@ -17,6 +17,13 @@ module Fhir
     DATE_PREFIX_PATTERN = /\A(eq|ne|ge|le|gt|lt|sa|eb|ap)(\d.*)\z/.freeze
     SUPPORTED_DATE_PREFIXES = %w[eq ne ge le gt lt sa eb ap].freeze
 
+    # FHIR の date / dateTime の形(秒は省略可)。Time.zone.parse は "10" を今月 10 日、
+    # "monday" を今日、"202608-02-04" を西暦 202608 年と読んでしまうので、形を先に確かめる。
+    DATE_VALUE_PATTERN =
+      /\A\d{4}(-\d{2}(-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?)?)?\z/.freeze
+
+    BOOLEAN_VALUES = { "true" => true, "false" => false }.freeze
+
     # quantity は `[prefix]number[|system|code]`(prefix は eq ne ge le gt lt。省略は eq)。
     # 単位は一致だけを見る: `5.4|system|code` は system と code の両方、`5.4||code` は
     # code か unit のどちらか。単位換算(mg と g など)はしない。
@@ -70,12 +77,18 @@ module Fhir
 
     Result = Struct.new(:records, :total, :count, :offset, keyword_init: true)
 
+    # A clause that fails the request; status is the HTTP status symbol.
+    Rejection = Struct.new(:status, :code, :diagnostics, keyword_init: true)
+
+    attr_reader :resource_type
+
     def self.call(resource_type, search_params, context: nil, compartment_patient_id: nil)
       new(resource_type, search_params, context: context, compartment_patient_id: compartment_patient_id).call
     end
 
     # context: a Fhir::PatientContext confining results to one patient
-    # compartment, or nil for an unrestricted search.
+    # compartment, a Fhir::ScopeContext limiting the types a chain or _has may
+    # reach, or nil for an unrestricted search.
     # chain_depth: how many chain hops led to this (inner) searcher -- guards
     # multi-level chains against unbounded recursion.
     # include_deleted: also match deleted records (their last content and
@@ -114,6 +127,10 @@ module Fhir
     # with no count/ordering/paging. Also the entry point for the INNER query of
     # a chained or _has clause, and for Fhir::ConditionalMatch.
     def filtered_scope
+      # Callers turn rejections into an error response. Should one forget to, the
+      # search matches nothing rather than more than was asked for.
+      return model.none if rejections.any?
+
       # The compartment restriction replaces the base scope rather than being
       # ANDed on afterwards, so it also governs the INNER query of a chain or
       # _has -- otherwise `?_has:Observation:performer:code=X` would leak which
@@ -134,9 +151,22 @@ module Fhir
       scope
     end
 
+    # Clauses that must fail the request whatever the handling preference:
+    #   * an unsupported modifier on a parameter this server knows (the spec:
+    #     servers SHALL reject it),
+    #   * a value that cannot be read as the parameter's type (2026-02-30),
+    #   * a chain or _has that reads a type the token's scopes do not cover.
+    # Skipping any of them would answer with more than the client asked for.
+    # Lenient handling is left with what the spec grants it: unknown parameters
+    # and empty values. Chained clauses report the problems of their tail.
+    def rejections
+      @rejections ||= search_params.clauses.flat_map { |clause| clause_rejections(clause) }
+    end
+
     # Names of clauses this searcher cannot honor (unknown parameter or
-    # unsupported modifier). Plain search silently skips them (lenient, per
-    # spec); conditional interactions (Fhir::ConditionalMatch) reject instead,
+    # unsupported modifier). Plain search silently skips the unknown parameters
+    # (lenient, per spec; for modifiers see #rejections); conditional
+    # interactions (Fhir::ConditionalMatch) reject instead,
     # since a skipped clause would broaden the criteria and select unintended
     # resources.
     def unsupported_clause_names
@@ -171,7 +201,7 @@ module Fhir
 
     private
 
-    attr_reader :resource_type, :model, :search_param_defs, :search_params, :context, :chain_depth, :include_deleted,
+    attr_reader :model, :search_param_defs, :search_params, :context, :chain_depth, :include_deleted,
                 :compartment_patient_id, :token_specs, :extraction
 
     def definitions
@@ -182,6 +212,68 @@ module Fhir
       @alias_index ||= search_param_defs.each_with_object({}) do |(canonical, definition), idx|
         Array(definition[:aliases]).each { |a| idx[a] = canonical }
       end
+    end
+
+    def clause_rejections(clause)
+      kind, definition, inner = resolve_clause(clause)
+      case kind
+      when nil then unsupported_modifier?(clause) ? [unsupported_modifier_rejection(clause)] : []
+      when :plain
+        clause.values.select { |value| malformed_value?(definition, value) }
+                     .map { |value| malformed_value_rejection(definition, clause, value) }
+      when :chain, :has
+        readable_type?(inner.resource_type) ? inner.rejections : [unreadable_type_rejection(clause, inner.resource_type)]
+      else []
+      end
+    end
+
+    # Told apart from an unknown parameter by asking whether the name on its own
+    # would have been honored. _has carries its whole path in the modifier
+    # position and means nothing without it.
+    def unsupported_modifier?(clause)
+      return false if clause.modifier.nil?
+      return true if clause.name == "_has"
+
+      bare = SearchParams::Clause.new(name: clause.name, modifier: nil, values: clause.values)
+      resolve_clause(bare).present?
+    end
+
+    # Empty values are not malformed: the spec has them ignored.
+    def malformed_value?(definition, value)
+      return false if value.blank?
+
+      case definition[:type]
+      when :date, :datetime then date_value_fragment(definition, value).nil?
+      when :boolean then !BOOLEAN_VALUES.key?(token_code(value))
+      else false
+      end
+    end
+
+    def readable_type?(type)
+      context.nil? || context.readable_type?(type)
+    end
+
+    def unsupported_modifier_rejection(clause)
+      Rejection.new(
+        status: :bad_request, code: "not-supported",
+        diagnostics: "Unsupported modifier ':#{clause.modifier}' on search parameter '#{clause.name}'"
+      )
+    end
+
+    def malformed_value_rejection(definition, clause, value)
+      expected = definition[:type] == :boolean ? "true or false" : "a FHIR date (YYYY, YYYY-MM, YYYY-MM-DD or a dateTime)"
+      Rejection.new(
+        status: :bad_request, code: "value",
+        diagnostics: "Invalid value '#{value}' for search parameter '#{clause.name}': must be #{expected}"
+      )
+    end
+
+    def unreadable_type_rejection(clause, type)
+      Rejection.new(
+        status: :forbidden, code: "forbidden",
+        diagnostics: "Insufficient scope: search parameter '#{clause.name}' reads #{type}, " \
+                     "which the granted scopes do not cover"
+      )
     end
 
     def supported_modifier?(definition, clause)
@@ -196,7 +288,9 @@ module Fhir
       when :uri then URI_MODIFIERS.include?(modifier)
       when :boolean then modifier == "not"
       when :identifier then IDENTIFIER_MODIFIERS.include?(modifier)
-      when :reference then modifier == "identifier" && reference_element_path(definition).present?
+      when :reference
+        # :identifier, or a resource type (subject:Patient=23).
+        modifier == "identifier" ? reference_element_path(definition).present? : ResourceRegistry.supported?(modifier)
       else false
       end
     end
@@ -211,8 +305,8 @@ module Fhir
     end
 
     # Single source of truth for whether (and how) a clause is honored, shared
-    # by filtered_scope (lenient skip on nil) and unsupported_clause_names
-    # (strict rejection on nil, via ConditionalMatch). Returns a tagged tuple:
+    # by filtered_scope (skip on nil), rejections and unsupported_clause_names
+    # (strict rejection on nil). Returns a tagged tuple:
     #   [:has, ref_definition, inner_search]
     #   [:chain, definition, inner_search]
     #   [:missing, definition]
@@ -717,7 +811,7 @@ module Fhir
     # :not keeps the resources that have no value at all (active:not=false is
     # "true or unset"), like :not on a token.
     def boolean_fragment(scope, column, clause)
-      values = clause.values.map { |v| ActiveModel::Type::Boolean.new.cast(v) }
+      values = clause.values.map { |v| BOOLEAN_VALUES[token_code(v)] }
       return scope.where(column => values) unless clause.modifier == "not"
 
       attribute = model.arel_table[column]
@@ -729,8 +823,8 @@ module Fhir
     def reference_fragment(scope, definition, clause)
       return reference_identifier_fragment(scope, definition, clause) if clause.modifier == "identifier"
 
-      refs = clause.values.map { |v| qualify_reference(v, definition[:target_type]) }
-      return scope if refs.empty?
+      refs = reference_values(definition, clause)
+      return scope.none if refs.empty?
 
       unless definition[:multiple]
         return scope.where(definition[:column] => refs)
@@ -739,6 +833,18 @@ module Fhir
       # 0..* reference lives only in content; match array membership via jsonb
       # containment (GIN-indexed), mirroring Fhir::IncludeResolver#query_reverse.
       where_or(scope, refs.map { |ref| ["content @> ?", [JsonbReference.containment(definition, ref)]] })
+    end
+
+    # subject:Patient=23 is subject=Patient/23. A value that spells out another
+    # type than the modifier (subject:Patient=Group/1) contradicts itself and
+    # matches nothing.
+    def reference_values(definition, clause)
+      type = clause.modifier
+      return clause.values.map { |v| qualify_reference(v, definition[:target_type]) } unless type
+
+      clause.values.filter_map do |value|
+        qualify_reference(value, type) if !value.include?("/") || value.match?(%r{(\A|/)#{Regexp.escape(type)}/})
+      end
     end
 
     def qualify_reference(value, target_type)
@@ -968,8 +1074,9 @@ module Fhir
 
     # --- :date / :datetime -------------------------------------------------------
 
+    # Empty values are ignored; unreadable ones never get here (#rejections).
     def date_fragment(scope, definition, clause)
-      fragments = clause.values.filter_map { |v| date_value_fragment(definition, v) }
+      fragments = clause.values.reject(&:blank?).filter_map { |v| date_value_fragment(definition, v) }
       where_or(scope, fragments)
     end
 
@@ -1005,6 +1112,8 @@ module Fhir
     # spec -- otherwise "2026-08-18" would be compared as the UTC day and a JST
     # morning instant would fall into the previous one.
     def parse_date_interval(str, zoned: false)
+      return nil unless str.match?(DATE_VALUE_PATTERN)
+
       case str
       when /\A\d{4}\z/
         day_interval(Date.new(str.to_i, 1, 1), { years: 1 }, zoned)
@@ -1104,10 +1213,9 @@ module Fhir
 
     # --- shared -----------------------------------------------------------------
 
-    # ANDs one clause onto the scope, OR-joining its per-value SQL fragments. Skips
-    # (leaves scope unchanged) when every value in the clause failed to produce a
-    # fragment (e.g. all values were unparseable dates) -- same lenient behavior as
-    # an unrecognized parameter.
+    # ANDs one clause onto the scope, OR-joining its per-value SQL fragments. A
+    # clause without any (all its values were empty) leaves the scope unchanged,
+    # as the spec has empty parameters ignored.
     def where_or(scope, fragments)
       return scope if fragments.empty?
 
