@@ -4,7 +4,11 @@ module Fhir
   # of HTTP. Used by both the per-resource controllers and Bundle transaction/batch
   # processing so the two share identical validation/persistence behavior.
   class Operation
-    Result = Struct.new(:status, :resource, :location_path, :version_id, :outcome, :resource_id, keyword_init: true) do
+    # resource_id: the one resource the interaction was about; resource_ids: every
+    # resource a conditional delete removed.
+    Result = Struct.new(
+      :status, :resource, :location_path, :version_id, :outcome, :resource_id, :resource_ids, keyword_init: true
+    ) do
       def success?
         # Rack::Utils.status_code (not the SYMBOL_TO_STATUS_CODE hash) so renamed
         # symbols (e.g. Rack 3's :unprocessable_entity -> :unprocessable_content)
@@ -119,6 +123,9 @@ module Fhir
       return not_found_result(id) unless record
       return resource_type_mismatch_result(payload) unless resource_type_matches?(payload)
 
+      malformed = malformed_result(payload)
+      return malformed if malformed
+
       # The payload of a PUT may omit "id"; validators that compare against other
       # records (e.g. Questionnaire canonical uniqueness) need the target id to
       # exclude the resource itself, and the repository stores this id anyway.
@@ -213,7 +220,7 @@ module Fhir
       return conditional_failure_result(match) if %i[invalid forbidden].include?(match.outcome)
 
       ActiveRecord::Base.transaction { match.records.each { |record| repository.delete(record) } }
-      Result.new(status: :no_content)
+      Result.new(status: :no_content, resource_ids: match.records.map(&:id))
     end
 
     # POST /{type}/$validate: runs the resource through the same validator as
@@ -237,6 +244,10 @@ module Fhir
           status: :ok, outcome: Fhir::OperationOutcome.resource_type_mismatch(resource_type, payload, code: "invalid")
         )
       end
+
+      # The checks below read the resource as FHIR JSON, so they wait until it is.
+      structure = Structure.call(payload)
+      return Result.new(status: :ok, outcome: Fhir::OperationOutcome.build(structure.issues)) unless structure.valid?
 
       validation = entry[:validator].call(payload)
       issues = validation.issues.dup
@@ -314,6 +325,9 @@ module Fhir
     # The write half of #create, past the conditional checks. Leaves
     # RecordNotUnique to the caller, outside any transaction it opened.
     def create_new(payload, id: nil)
+      malformed = malformed_result(payload)
+      return malformed if malformed
+
       # 検体番号のサーバー採番(設定時のみ)。検証の前に埋めるので、採番された値も
       # 検証を通り、保存される content にそのまま残る。
       Fhir::AccessionAssigner.assign!(resource_type, payload)
@@ -374,6 +388,15 @@ module Fhir
 
     def resource_type_mismatch_result(payload)
       Result.failure(:bad_request, Fhir::OperationOutcome.resource_type_mismatch(resource_type, payload))
+    end
+
+    # The 422 Result for a payload that is not shaped like FHIR JSON, or nil.
+    # Precedes everything else that reads the payload.
+    def malformed_result(payload)
+      structure = Structure.call(payload)
+      return nil if structure.valid?
+
+      Result.failure(:unprocessable_content, Fhir::OperationOutcome.build(structure.issues))
     end
 
     # Returns the 422 Result to short-circuit create/update with, or nil when

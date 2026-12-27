@@ -145,6 +145,8 @@ flowchart TB
   検索・索引付けのロジックは共通で、型ごとの差分はこの 2 つの定義ファイルだけ
 - **ルーティング**: 39 リソースへ同一のルートセットを生成し、すべて `FhirResourcesController` に集約。
   起動時に自動読込を走らせないよう、型のリストは `routes.rb` に文字列で持ち `ResourceRegistry` と手動で同期する
+- **構造の検査**: 書き込みは最初に `Fhir::Structure` が FHIR R4 の JSON 構造（配列・オブジェクト・JSON 型）と照合し、
+  違反を 422 にする。後ろのバリデータ・索引の抽出・読み出しは、この形を前提に書いてよい
 - **プロファイル検証**: `app/lib/fhir/profile/` が IG のパッケージ（`rails jp_core:*` / `jaspehr:*` で取得）を
   読み、`app/services/*_validator.rb` と組み合わせて `$validate` と書き込み時の検証に使う。
   JP-Core にプロファイルの無い型（`Flag` / `CarePlan` / `Goal` / `CareTeam` など）は HL7 の基本定義と手書きのバリデータで扱う

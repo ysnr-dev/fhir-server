@@ -905,6 +905,9 @@ curl -i -X POST http://localhost:3000/ -H 'Content-Type: application/fhir+json' 
 `PUT` / `PATCH` のエントリは `request.ifMatch`（`W/"3"` の形の ETag）で楽観ロックできます。版が合わなければ
 そのエントリが 412 になり、transaction 全体がロールバックされます。
 
+1 本の transaction で同じリソースを 2 回書く（`PUT` と `DELETE`、同じ id への `PUT` 2 件など）と、FHIR R4 の規定どおり
+全体が 400 になります。条件付きの更新・削除が選んだリソースも数えます。`batch` では制限しません。
+
 **batch: 複数操作を独立実行（部分成功あり）**
 
 ```bash

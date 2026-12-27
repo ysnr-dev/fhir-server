@@ -126,6 +126,15 @@ class BundleProcessor
     malformed = entries.index { |entry| !well_formed_entry?(entry) }
     return failed_transaction_response(malformed, malformed_entry_error) if malformed
 
+    # "Type/id" => index of the entry that writes it.
+    written = {}
+    entries.each_with_index do |entry, i|
+      next unless (reference = literal_target(entry))
+      return failed_transaction_response(i, repeated_target_error(reference, written[reference])) if written.key?(reference)
+
+      written[reference] = i
+    end
+
     results = Array.new(entries.size)
     failure_index = nil
 
@@ -139,6 +148,7 @@ class BundleProcessor
 
       execution_order(entries, resolved_resources, pre_assigned_ids).each do |i|
         result = dispatch_transaction_entry(entries[i], resolved_resources[i], pre_assigned_ids[i])
+        result = claim_targets(result, i, written) if result.success?
         results[i] = result
 
         next if result.success?
@@ -154,6 +164,56 @@ class BundleProcessor
     Response.new(
       status: :ok,
       body: { "resourceType" => "Bundle", "type" => "transaction-response", "entry" => response_entries }
+    )
+  end
+
+  # Two entries of a transaction may not write the same resource (R4: "If any
+  # resource identities (including resolved identities from conditional
+  # update/delete) overlap in steps 1-3, then the transaction SHALL fail").
+  # Entries are applied by method and not in the order they are listed, so the
+  # client could not tell which of the two would win.
+  #
+  # The "Type/id" an entry's url says it writes, or nil when that is only known
+  # once it has been applied (#claim_targets) or it writes nothing.
+  def literal_target(entry)
+    method = method_of(entry)
+    url = entry.dig("request", "url")
+    resource_type, id = parse_url(url)
+    return nil unless %w[PUT PATCH DELETE].include?(method) && id.present? && served_url?(method, url)
+
+    "#{resource_type}/#{id}"
+  end
+
+  # Adds the resources a create or a conditional update/delete turned out to
+  # write to `written`. Returns the entry's result, or the failure when another
+  # entry writes one of them too.
+  #
+  # A conditional create that found a resource wrote nothing, so that resource
+  # may be written elsewhere -- unless this transaction created it: references
+  # to this entry's fullUrl have by then been given another id.
+  def claim_targets(result, index, written)
+    entries = bundle["entry"]
+    entry = entries[index]
+    method = method_of(entry)
+    return result if method == "GET" || literal_target(entry)
+
+    found_only = method == "POST" && result.status == :ok
+    Array(result.resource_ids || result.resource_id).each do |id|
+      reference = "#{extract_resource_type(entry.dig('request', 'url'))}/#{id}"
+      other = written[reference]
+      if other && (!found_only || method_of(entries[other]) == "POST")
+        return repeated_target_error(reference, other)
+      end
+
+      written[reference] = index unless found_only
+    end
+    result
+  end
+
+  def repeated_target_error(reference, other_index)
+    entry_error(
+      :bad_request, "invalid",
+      "#{reference} is also written by Bundle.entry[#{other_index}]; a transaction may write each resource only once"
     )
   end
 

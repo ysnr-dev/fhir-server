@@ -67,7 +67,7 @@ curl -s 'http://localhost:3000/Questionnaire?_tag=http://jaspehr.jp/fhir/CodeSys
 `_summary=true` は `_include` / `_revinclude` で添えたリソースにも、それぞれの型の基準で掛かります。
 `isSummary` は基底定義のもので、JP Core の拡張（ルート直下の `extension`）は要約に含まれません。
 要素の表は `vendor/fhir_r4/summary_elements.json` に同梱しており、`Fhir::ResourceRegistry` に
-リソース型を追加したときは `bin/rails fhir_r4:vendor_summary` で再生成してコミットしてください
+リソース型を追加したときは `bin/rails fhir_r4:vendor_summary fhir_r4:vendor_structure` で再生成してコミットしてください
 （FHIR R4 コアパッケージをダウンロードします。ランタイムはネットワークアクセスをしません）。
 
 | HTTPステータス | 意味 |
@@ -82,7 +82,7 @@ curl -s 'http://localhost:3000/Questionnaire?_tag=http://jaspehr.jp/fhir/CodeSys
 | 404 | リソースが存在しない |
 | 410 | リソースは削除済み（Gone） |
 | 412 | `If-Match` のバージョン不一致（楽観的排他制御） |
-| 422 | バリデーションエラー（必須項目欠落・値セット不正など） |
+| 422 | バリデーションエラー（FHIR の JSON 構造になっていない・必須項目欠落・値セット不正など） |
 
 ## 認証（SMART Backend Services）
 
@@ -265,13 +265,19 @@ curl -s -X POST http://localhost:3000/admin/launch_contexts -H "X-FHIR-Admin-Tok
 
 ## バリデーション（プロファイル検証）
 
-検証は 2 層構成です。
+検証は 3 層構成です。
 
-1. **手書きバリデータ**（`app/services/*_validator.rb`）: 必須項目・値セット・日付書式・参照整合性など、
+1. **構造の検査**（`Fhir::Structure`）: 繰り返し要素が配列か、データ型がオブジェクトか、プリミティブの JSON 型
+   （文字列・数値・真偽値）が合っているかを、全リソース型・`contained` の中まで FHIR R4 の基底定義と照合します。
+   PostgreSQL に保存できない文字（U+0000 など）もここで拒否します。常に有効で、違反は 422 です
+   （例: `"name": "abc"` → `Patient.name must be an array`）。違反があると以降の層は実行せず、`$validate` も
+   構造の違反だけを報告します。必須項目・書式・未知の要素は見ません。要素の表は
+   `vendor/fhir_r4/structure.json` に同梱しています。
+2. **手書きバリデータ**（`app/services/*_validator.rb`）: 必須項目・値セット・日付書式・参照整合性など、
    リソースごとに要点をチェックします。常に有効で、違反は create/update/patch を 422 で拒否します。
    `Questionnaire` / `QuestionnaireResponse` については、下記のプロファイル検証エンジンが評価できない
    JASPEHR の FHIRPath invariant（`jsp-1`〜`jsp-10` / `jsr-1` / 医療機関番号の書式）もここで実装しています。
-2. **プロファイル検証**（`app/lib/fhir/profile/`）: IG の StructureDefinition スナップショットを
+3. **プロファイル検証**（`app/lib/fhir/profile/`）: IG の StructureDefinition スナップショットを
    `vendor/<ig>/` に同梱し、それを解釈してカーディナリティ・未知要素・プリミティブ型書式・
    `fixed[x]`/`pattern[x]`・スライシング（`identifier`/`extension` の system/url 判別子、
    `contained` のプロファイル判別子）・vendor 内で解決できる required バインディング・

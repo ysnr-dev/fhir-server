@@ -77,36 +77,23 @@ RSpec.describe "Bundles", type: :request do
       expect(body["entry"][0]["resource"]["subject"]["reference"]).to eq("Patient/#{patient_id}")
     end
 
-    it "applies FHIR processing order (DELETE before PUT) regardless of entry array order" do
-      post "/Patient", params: valid_patient_payload(gender: "male"), as: :json
-      id = JSON.parse(response.body)["id"]
+    it "applies FHIR processing order (DELETE before POST) regardless of entry array order" do
+      post "/Questionnaire", params: valid_questionnaire_payload, as: :json
+      old_id = JSON.parse(response.body)["id"]
 
-      # Array order is deliberately PUT-then-DELETE, the opposite of FHIR
-      # processing order (DELETE, POST, PUT, PATCH, GET).
+      # A Questionnaire's url/version is unique, so the POST listed first can
+      # only succeed if the DELETE has already run.
       post "/", params: {
         "resourceType" => "Bundle",
         "type" => "transaction",
         "entry" => [
-          {
-            "resource" => valid_patient_payload(gender: "female"),
-            "request" => { "method" => "PUT", "url" => "Patient/#{id}" }
-          },
-          {
-            "request" => { "method" => "DELETE", "url" => "Patient/#{id}" }
-          }
+          { "resource" => valid_questionnaire_payload, "request" => { "method" => "POST", "url" => "Questionnaire" } },
+          { "request" => { "method" => "DELETE", "url" => "Questionnaire/#{old_id}" } }
         ]
       }, as: :json
 
       expect(response).to have_http_status(:ok)
-
-      # If DELETE actually ran before PUT, the record ends up "undeleted" by
-      # the PUT with two version bumps; if array order had been followed
-      # instead, it would still be deleted.
-      get "/Patient/#{id}"
-      expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body["gender"]).to eq("female")
-      expect(body["meta"]["versionId"]).to eq("3")
+      expect(JSON.parse(response.body)["entry"].map { |e| e["response"]["status"].to_i }).to eq([201, 204])
     end
 
     it "rolls back the entire transaction when any entry fails validation" do
@@ -342,6 +329,120 @@ RSpec.describe "Bundles", type: :request do
     end
   end
 
+  describe "a transaction writing the same resource twice" do
+    def create_patient(mrn = "dup-1")
+      post "/Patient", params: patient(mrn), as: :json
+      JSON.parse(response.body)["id"]
+    end
+
+    def patient(mrn, **overrides)
+      valid_patient_payload(overrides).merge("identifier" => [{ "system" => "http://example.org/mrn", "value" => mrn }])
+    end
+
+    def entry(method, url, resource = nil, **request)
+      { "resource" => resource, "request" => { "method" => method, "url" => url }.merge(request.transform_keys(&:to_s)) }.compact
+    end
+
+    def patch_entry(id)
+      patch = [{ "op" => "replace", "path" => "/gender", "value" => "female" }]
+      entry("PATCH", "Patient/#{id}", {
+        "resourceType" => "Binary", "contentType" => "application/json-patch+json", "data" => Base64.strict_encode64(patch.to_json)
+      })
+    end
+
+    def submit(*entries, type: "transaction")
+      post "/", params: { "resourceType" => "Bundle", "type" => type, "entry" => entries }, as: :json
+    end
+
+    def expect_repeat(reference, at:, first:)
+      expect(response).to have_http_status(:bad_request)
+      expect(JSON.parse(response.body)["issue"].first).to include(
+        "code" => "invalid",
+        "diagnostics" => a_string_starting_with("#{reference} is also written by Bundle.entry[#{first}]"),
+        "expression" => ["Bundle.entry[#{at}]"]
+      )
+    end
+
+    let!(:id) { create_patient }
+    let(:criteria) { "Patient?identifier=http://example.org/mrn|dup-1" }
+
+    it "fails for two entries naming it, whatever the methods, and applies neither" do
+      writes = {
+        "PUT" => entry("PUT", "Patient/#{id}", patient("dup-1", gender: "female")),
+        "PATCH" => patch_entry(id),
+        "DELETE" => entry("DELETE", "Patient/#{id}")
+      }
+
+      writes.values.repeated_permutation(2) do |pair|
+        submit(*pair)
+        expect_repeat("Patient/#{id}", at: 1, first: 0)
+      end
+      expect(Patient.find(id)).to have_attributes(version_id: 1, deleted: false)
+    end
+
+    it "fails when a conditional update or delete selects a resource another entry names" do
+      named = entry("PUT", "Patient/#{id}", patient("dup-1", gender: "female"))
+
+      submit(named, entry("PUT", criteria, patient("dup-1")))
+      expect_repeat("Patient/#{id}", at: 1, first: 0)
+
+      submit(named, entry("DELETE", criteria))
+      expect_repeat("Patient/#{id}", at: 1, first: 0)
+
+      expect(Patient.find(id)).to have_attributes(version_id: 1, deleted: false)
+    end
+
+    it "fails when two conditional updates select the same resource" do
+      submit(entry("PUT", criteria, patient("dup-1")), entry("PUT", "Patient?_id=#{id}", patient("dup-1")))
+
+      expect_repeat("Patient/#{id}", at: 1, first: 0)
+      expect(Patient.find(id).version_id).to eq(1)
+    end
+
+    it "fails when a conditional entry selects what the same transaction created" do
+      new_criteria = "identifier=http://example.org/mrn|dup-2"
+      create = entry("POST", "Patient", patient("dup-2"), ifNoneExist: new_criteria)
+
+      submit(create, create)
+      expect(response).to have_http_status(:bad_request)
+      expect(JSON.parse(response.body)["issue"].first["expression"]).to eq(["Bundle.entry[1]"])
+
+      submit(create, entry("PUT", "Patient?#{new_criteria}", patient("dup-2")))
+      expect(response).to have_http_status(:bad_request)
+      expect(Patient.count).to eq(1)
+    end
+
+    it "allows reading it, and a conditional create that found it, next to the one write" do
+      submit(
+        entry("GET", "Patient/#{id}"), entry("GET", "Patient/#{id}"),
+        entry("POST", "Patient", patient("dup-1"), ifNoneExist: criteria.delete_prefix("Patient?")),
+        entry("PUT", "Patient/#{id}", patient("dup-1", gender: "female"))
+      )
+
+      expect(response).to have_http_status(:ok)
+      expect(Patient.find(id).version_id).to eq(2)
+    end
+
+    it "allows the same id under two types" do
+      Organization.create!(id: id, version_id: 1, last_updated: Time.current, content: valid_organization_payload)
+
+      submit(
+        entry("PUT", "Patient/#{id}", patient("dup-1")), entry("PUT", "Organization/#{id}", valid_organization_payload)
+      )
+
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "is allowed in a batch, whose entries are independent" do
+      submit(
+        entry("PUT", "Patient/#{id}", patient("dup-1")), entry("PUT", "Patient/#{id}", patient("dup-1")), type: "batch"
+      )
+
+      expect(response).to have_http_status(:ok)
+      expect(Patient.find(id).version_id).to eq(3)
+    end
+  end
+
   describe "entries that blow up" do
     let(:good) { { "resource" => valid_patient_payload, "request" => { "method" => "POST", "url" => "Patient" } } }
     let(:bad) { { "resource" => valid_patient_payload.merge("name" => "abc"), "request" => { "method" => "POST", "url" => "Patient" } } }
@@ -357,7 +458,7 @@ RSpec.describe "Bundles", type: :request do
       ] }, as: :json
 
       expect(response).to have_http_status(:ok)
-      expect(statuses).to eq([201, 500, 400, 400, 500, 201])
+      expect(statuses).to eq([201, 422, 400, 400, 500, 201])
       expect(Patient.count).to eq(2)
     end
 
